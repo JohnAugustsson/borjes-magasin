@@ -152,7 +152,7 @@ function BM.UpdateParty()
     BM.PartyUnits = units
     BM.Party = party; BM.RebuildMembers()
 end
-local function questState(q, level, faction)
+local function questState(q, level, faction, class)
     local api = C_QuestLog or {}
     local complete = BM.Read(api.IsQuestFlaggedCompleted, q.id)
     if complete == true then return { 4, "" } end
@@ -176,6 +176,7 @@ local function questState(q, level, faction)
         return { ready == true and 3 or 2, progress }
     end
     if q.faction and faction and q.faction ~= faction then return { 6, q.faction .. " quest" } end
+    if q.class and q.class ~= class then return { 6, q.class .. " quest" } end
     if level < q.minLevel then return { 6, "Requires level " .. q.minLevel } end
     if complete == nil then return { 0, "Quest information unavailable" } end
     if q.prereq then
@@ -218,7 +219,7 @@ function BM.Capture()
         else p.items[i] = false end
     end
     local faction = BM.Read(UnitFactionGroup, "player")
-    for i, q in ipairs(BM.QuestList) do p.quests[i] = questState(q, level, faction) end
+    for i, q in ipairs(BM.QuestList) do p.quests[i] = questState(q, level, faction, class) end
     local wire = BM.PackProfile(p)
     if not wire then return end
     BM.SelfProfile, BM.Character.wire = p, wire

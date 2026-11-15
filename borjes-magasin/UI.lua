@@ -178,20 +178,39 @@ local function createQuests(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints(); p.rows = {}; p.dungeonButtons = {}
     local side = surface(p, 0, 0, 160, 278)
     label(side, 8, 5, 144, 18, "DUNGEON QUESTS", 10, C.gold)
+    p.dungeonScroll = scroll(side, 4, 28, 152, 244)
     for i, d in ipairs(BM.Dungeons) do
         local id = d.id
-        local b = button(side, 6, 30 + (i - 1) * 39, 148, 35, "", function() BM.State.dungeon = id; BM.State.quest = 1; BM.Refresh() end)
-        label(b, 6, 2, 136, 18, d.name, 11)
-        label(b, 6, 20, 136, 12, d.range, 9, C.muted)
+        local b = button(p.dungeonScroll.content, 0, (i - 1) * 51, 126, 48, "", function()
+            BM.State.dungeon, BM.State.quest = id, 1; BM.Refresh()
+        end)
+        local title = label(b, 5, 1, 116, 31, d.name, 10); title:SetWordWrap(true)
+        label(b, 5, 32, 116, 14, d.range, 9, C.muted)
+        b:SetScript("OnEnter", function(self) tooltip(self, d.name, { d.range, #d.quests .. " quests" }) end)
+        b.listOffset = (i - 1) * 51
         p.dungeonButtons[id] = b
     end
+    p.dungeonScroll.content:SetHeight(#BM.Dungeons * 51)
     local panel = surface(p, 168, 0, 616, 278)
-    p.title = label(panel, 10, 3, 596, 22, "", 14)
-    label(panel, 8, 28, 174, 20, "MEMBER", 9, C.muted)
+    p.title = label(panel, 10, 3, 596, 22, "", 13)
+    p.pageText = label(panel, 10, 28, 498, 20, "", 10, C.muted, "RIGHT")
+    local function changePage(delta)
+        local dungeon = BM.GetDungeon(BM.State.dungeon)
+        local page = math.floor(((BM.State.quest or 1) - 1) / 4) + delta
+        if page >= 0 and page * 4 < #dungeon.quests then BM.State.quest = page * 4 + 1; BM.Refresh() end
+    end
+    p.previous = button(panel, 516, 28, 40, 20, "<", function() changePage(-1) end)
+    p.next = button(panel, 562, 28, 40, 20, ">", function() changePage(1) end)
+    label(panel, 8, 52, 174, 22, "MEMBER", 9, C.muted)
     p.questHeaders = {}
-    for i = 1, 4 do p.questHeaders[i] = label(panel, 196 + (i - 1) * 94, 28, 90, 20, "", 10, C.gold, "CENTER") end
-    p.scroll = scroll(panel, 8, 50, 600, 132)
-    p.empty = label(panel, 10, 87, 596, 30, "No members match these filters.", 12, C.muted, "CENTER")
+    for i = 1, 4 do
+        local h = button(panel, 196 + (i - 1) * 94, 52, 90, 26, "", function() end)
+        h.label:SetFont(STANDARD_TEXT_FONT, 9, ""); h.label:SetWordWrap(true)
+        h:SetScript("OnEnter", function(self) if self.quest then tooltip(self, self.quest.name, { "Quest #" .. self.quest.id }) end end)
+        p.questHeaders[i] = h
+    end
+    p.scroll = scroll(panel, 8, 80, 600, 102)
+    p.empty = label(panel, 10, 108, 596, 30, "No members match these filters.", 12, C.muted, "CENTER")
     local d = surface(panel, 6, 190, 604, 82, C.bg); p.details = d
     p.detailTitle = label(d, 8, 3, 588, 20, "", 12, C.gold)
     p.detailStatus = label(d, 8, 23, 588, 16, "", 11)
@@ -199,21 +218,36 @@ local function createQuests(parent)
     p.detailPrerequisite = label(d, 8, 61, 588, 16, "", 10, C.muted)
     function p:Refresh()
         local dungeon = BM.GetDungeon(BM.State.dungeon)
+        BM.State.dungeon = dungeon.id
+        if self.lastDungeon ~= dungeon.id then
+            local y, sf = self.dungeonButtons[dungeon.id].listOffset, self.dungeonScroll
+            local top = sf:GetVerticalScroll()
+            if y < top then top = y elseif y + 48 > top + sf.viewportHeight then top = y + 48 - sf.viewportHeight end
+            sf:SetVerticalScroll(math.max(0, math.min(top, sf:GetVerticalScrollRange())))
+            self.lastDungeon = dungeon.id
+        end
+        BM.State.quest = math.max(1, math.min(BM.State.quest or 1, #dungeon.quests))
+        local offset = math.floor((BM.State.quest - 1) / 4) * 4
         self.title:SetText(dungeon.name .. " / " .. dungeon.range)
+        self.pageText:SetText(#dungeon.quests > 0 and ("Quests " .. (offset + 1) .. "-" .. math.min(offset + 4, #dungeon.quests) .. " of " .. #dungeon.quests) or "No quests catalogued")
+        self.previous:SetEnabled(offset > 0); self.next:SetEnabled(offset + 4 < #dungeon.quests)
         for id, b in pairs(self.dungeonButtons) do active(b, id == dungeon.id) end
-        for i, header in ipairs(self.questHeaders) do header:SetText(dungeon.quests[i].short) end
+        for i, header in ipairs(self.questHeaders) do
+            local quest = dungeon.quests[offset + i]; header.quest = quest
+            header.label:SetText(quest and quest.short or ""); header:SetShown(quest ~= nil)
+        end
         rowsFor(self, members(BM.State.query, "name", "week", true), function(par, y, width)
             local row = button(par, 0, y, width, 24, "", function(r) selectMember(r.member.id) end)
             row.name = label(row, 5, 0, 177, 24, "", 10)
             row.cells = {}
             for q = 1, 4 do
-                local index = q
-                local cell = button(row, 188 + (q - 1) * 94, 1, 90, 22, "", function()
-                    BM.State.member, BM.State.quest = row.member.id, index; BM.Refresh()
+                local cell = button(row, 188 + (q - 1) * 94, 1, 90, 22, "", function(self)
+                    BM.State.member, BM.State.quest = row.member.id, self.questIndex; BM.Refresh()
                 end)
                 cell:SetScript("OnEnter", function(self)
                     local d = BM.GetDungeon(BM.State.dungeon)
-                    tooltip(self, d.quests[index].name, { row.member.name, BM.Statuses[row.member.quests[d.id][index].status].label, "Click for details" })
+                    local quest = d.quests[self.questIndex]
+                    if quest then tooltip(self, quest.name, { row.member.name, BM.Statuses[row.member.quests[d.id][self.questIndex].status].label, "Click for details" }) end
                 end)
                 row.cells[q] = cell
             end
@@ -221,19 +255,27 @@ local function createQuests(parent)
         end, function(row, m)
             fillMember(row, m); row.name:SetText(m.name .. " / " .. m.level)
             for q, cell in ipairs(row.cells) do
-                local s = BM.Statuses[m.quests[dungeon.id][q].status]
-                cell.label:SetText(s.short); cell.label:SetTextColor(unpack(s.color))
-                cell:SetBackdropColor(unpack(m.id == BM.State.member and q == BM.State.quest and C.selected or C.row))
+                local index = offset + q; cell.questIndex = index
+                local state = m.quests[dungeon.id][index]
+                cell:SetShown(state ~= nil)
+                if state then
+                    local s = BM.Statuses[state.status]
+                    cell.label:SetText(s.short); cell.label:SetTextColor(unpack(s.color))
+                    cell:SetBackdropColor(unpack(m.id == BM.State.member and index == BM.State.quest and C.selected or C.row))
+                end
             end
         end, 26)
-        local m, q = BM.GetMember(BM.State.member), BM.State.quest or 1
+        local m, q = BM.GetMember(BM.State.member), BM.State.quest
         if not m then return end
         local quest, state = dungeon.quests[q], m.quests[dungeon.id][q]
+        self.details:SetShown(quest ~= nil and not self.empty:IsShown())
+        if not quest then return end
         self.detailTitle:SetText(m.name .. " / " .. quest.name)
         self.detailStatus:SetText(BM.Statuses[state.status].label .. (state.progress and " - " .. state.progress or ""))
         self.detailStatus:SetTextColor(unpack(BM.Statuses[state.status].color))
-        self.detailObjective:SetText("Objective: " .. quest.objective)
-        self.detailPrerequisite:SetText("Snapshot: " .. m.age .. (quest.prereq and (" / prerequisite quest #" .. quest.prereq) or " / no prerequisite recorded"))
+        self.detailObjective:SetText(quest.objective and ("Objective: " .. quest.objective) or
+            ("Quest #" .. quest.id .. " / Level " .. quest.minLevel .. "+ / " .. (quest.faction or "Both factions") .. (quest.class and (" / " .. quest.class) or "")))
+        self.detailPrerequisite:SetText("Snapshot: " .. m.age .. (quest.prereq and (" / prerequisite quest #" .. quest.prereq) or " / further requirements not confirmed"))
     end
     return p
 end

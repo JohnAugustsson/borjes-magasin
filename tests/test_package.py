@@ -32,7 +32,7 @@ class PackageTest(unittest.TestCase):
         before = first.read_bytes()
         with zipfile.ZipFile(first) as archive:
             self.assertIsNone(archive.testzip())
-            self.assertEqual(len(archive.namelist()), 13)
+            self.assertEqual(len(archive.namelist()), 14)
             self.assertTrue(all(n.startswith("borjes-magasin/") for n in archive.namelist()))
             self.assertNotIn("borjes-magasin/SavedVariables.lua", archive.namelist())
             for name in archive.namelist():

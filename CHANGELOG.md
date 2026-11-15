@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 — 2026-11-15
+
+- List all 35 Forever dungeons and wings, including all nine new dungeons.
+  Expand coverage from 24 quests to 359 known dungeon quest IDs.
+- Add a scrollable dungeon list and Previous/Next quest pages; longer lists and
+  partial final pages are usable without hiding quests. Hover names for full titles.
+- Share quest status by ID in schema-3 snapshots so reordered catalogs and quests
+  shared across wings cannot shift progress onto the wrong quest. Read older
+  schema-1/2 snapshots and preserve existing gold, gear, XP and PvP history;
+  quests absent from those snapshots remain Unknown.
+- Check known class restrictions. Build quest display rows only for the dungeon
+  being viewed, and keep transmissions bounded by omitting redundant status text.
+  Sync schedules and the saved heartbeat setting are unchanged.
+
+Guildmates must update to 0.5.0 and reload for two-way sharing; earlier versions
+cannot read schema-3 snapshots. Quest coverage is based on the known catalog in
+ForeverDungeonJournal 2.0.5, not a guarantee that every server quest is documented.
+
 ## 0.4.0 — 2026-11-14
 
 - Show XP progress below the character details in Gear: current/required XP,

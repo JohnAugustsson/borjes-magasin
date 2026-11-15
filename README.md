@@ -99,13 +99,15 @@ on normal logout/reload. Canceling logout stops its unfinished transfer.
   excluded. Counters begin when this live version is first used; historical
   kills cannot be reconstructed. Last 7 days means the current UTC day and six
   previous UTC days. All time survives reloads and guild changes.
-- **Dungeon quests:** a curated set of 24 quests across Deadmines, Wailing
-  Caverns, Stockade, Scarlet Monastery, Razorfen Downs and Zul'Farrak, including
-  Forever's *Past Due*. Completion, log presence, ready-to-turn-in status and
-  completed-objective counts come from the character's quest APIs. Known hard
-  prerequisites and faction/minimum-level restrictions are checked. "Not in
-  log" does not assert the quest is available. This is not a complete Forever
-  quest database; the four-column layout currently shows four quests per dungeon.
+- **Dungeon quests:** all 35 dungeons and wings, including Forever's nine new
+  dungeons, with 359 known dungeon quest IDs. Scroll the dungeon list and use
+  Previous/Next to view four quests at a time. Hover headings for full names.
+  Completion, log presence, ready-to-turn-in status and objective progress come
+  from each character's quest APIs. Known class/faction/minimum-level restrictions
+  and the previously verified hard prerequisites are checked. "Not in log" does
+  not assert availability; undocumented prerequisites are not guessed. Quest
+  coverage follows the known journal catalog, not every possible server quest.
+  Quests shared across dungeon wings display the same recorded progress.
 - **Gold:** copper-accurate personal balances, known-balance totals/averages,
   and the last observed balance on each of the past seven UTC days. Unobserved
   days stay blank/Unknown. No bank inventories or transaction history is read.
@@ -235,11 +237,16 @@ enabled heartbeat, login or manual sync can repair the loss. Guild changes disca
 pending traffic and restart a configured heartbeat interval; they do not send an
 immediate snapshot. Expired incoming assemblies are cleaned up on the next message.
 
-Version 0.4.0 uses snapshot schema 2 with a validated optional XP pair. It can
-read older schema-1 snapshots and saved history; those have no XP. Older addon
-versions cannot decode the new snapshots, so guildmates should update to 0.4.0
-and reload for continued two-way sharing. The transport and sync schedule are
-unchanged, and XP is included in the same complete snapshot as gear and gold.
+Version 0.5.0 uses snapshot schema 3 with quest IDs rather than positional
+catalog entries. It reads older schema-1/2 snapshots and saved history, leaving
+new quest statuses unknown; schema 1 has no XP. Older addon versions cannot read
+schema 3, so guildmates must update to 0.5.0 and reload for two-way sharing.
+Unknown future quest IDs are ignored after validation, and duplicate IDs are
+rejected. Only active objective text is transmitted. If a snapshot would exceed
+16,000 bytes, optional objective text is omitted while retaining all statuses.
+The transport and sync schedule are unchanged; XP, quests, gear and gold use the
+same complete snapshot. Quest display tables are created only for the selected
+dungeon, rather than for every dungeon for every guild member.
 
 Forever API references:
 [chat](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua),
@@ -248,9 +255,10 @@ Forever API references:
 [quest log](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/QuestLogDocumentation.lua),
 [unit events](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua),
 [session events](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/SystemDocumentation.lua).
-Quest IDs, faction/minimum-level facts and required preceding quests were checked
-against the installed ForeverDungeonJournal 2.0 data on 2026-11-10. The addon does
-not require that addon or Questie at runtime.
+Dungeon names, quest IDs/names and class/faction/minimum-level facts were checked
+against the installed ForeverDungeonJournal 2.0.5 data on 2026-11-15. The original
+24-quest catalog's verified prerequisites are retained. The bundled catalog
+contains game facts only and does not require DungeonJournal or Questie at runtime.
 
 ## Verification
 

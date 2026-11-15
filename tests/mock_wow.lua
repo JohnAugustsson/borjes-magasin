@@ -75,7 +75,8 @@ function methods:SetValue(value) assert(value >= 0 and value <= 1); self.value =
 function methods:GetCenter() return 1800, 900 end
 function methods:SetJustifyH(v) self.align = v end
 function methods:SetJustifyV(v) self.alignV = v end
-for _, name in ipairs({ "SetFontObject", "SetWordWrap", "SetMinMaxValues", "EnableMouse", "EnableMouseWheel",
+function methods:SetWordWrap(v) self.wordWrap = v end
+for _, name in ipairs({ "SetFontObject", "SetMinMaxValues", "EnableMouse", "EnableMouseWheel",
     "SetMovable", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightTexture",
     "SetAutoFocus", "SetMaxLetters", "SetDesaturated" }) do methods[name] = function() end end
 
@@ -199,7 +200,7 @@ function Mock.Snapshot(root, path)
         if o.kind == "ScrollFrame" then clip = { x - rx, y - ry, w, h } end
         output[#output + 1] = { kind = o.kind, x = x - rx, y = y - ry, w = w, h = h,
             text = o.text, bg = rawget(o, "bg"), border = rawget(o, "border"), font = rawget(o, "fontSize"),
-            align = rawget(o, "align"), color = rawget(o, "color"), texture = rawget(o, "texture"),
+            wrap = rawget(o, "wordWrap"), align = rawget(o, "align"), color = rawget(o, "color"), texture = rawget(o, "texture"),
             alpha = o.alpha, value = o.kind == "StatusBar" and rawget(o, "value") or nil, clip = clip }
         for _, child in ipairs(o.children) do walk(child, clip) end
     end

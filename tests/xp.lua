@@ -61,6 +61,8 @@ end
 value[11], value[3] = { 1, 10 }, 60
 check(BM.UnpackProfile(BM.Encode(value)) == nil, "Reject XP in a max-level snapshot")
 value[1], value[3], value[11] = 1, 40, nil
+value[8] = {}
+for i, id in ipairs(BM.LegacyQuestIDs) do value[8][i] = BM.SelfProfile.quests[BM.QuestIndex[id]] end
 local oldWire = BM.Encode(value)
 local old = BM.UnpackProfile(oldWire)
 check(old and old.xp == nil and old.gold == BM.SelfProfile.gold, "Legacy snapshots retain existing data without fabricated XP")

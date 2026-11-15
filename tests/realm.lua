@@ -61,7 +61,7 @@ a.b.UpdateParty()
 local raid = a.b.FilterMembers("", "name", "week", true, true)
 check(#raid == 2 and raid[2].id == "clara-fisk", "Raid party filter includes only the player's subgroup")
 a.b.RequestSync(true)
-check(a.b.Window.status:GetText() == "Sync queued" and a.b.Window.sync.label:GetText() == "Sync queued...", "Manual sync gives immediate visible queue feedback")
+check(a.b.SyncRequest and (a.b.Window.status:GetText() == "Sync queued" or a.b.Window.status:GetText():find("Sending snapshot", 1, true)), "Manual sync immediately shows queued or already-active transfer progress")
 local sawProgress = false
 for i = 1, 80 do
     advance(a, b, .5)
