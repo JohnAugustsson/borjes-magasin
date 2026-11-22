@@ -50,6 +50,7 @@ function BM.InitializeData()
     BM.SelfProfile = previous
     BM.PVP = previous and previous.pvp or { since = BM.Now(), allKills = 0, allGanks = 0, days = {}, recent = {} }
     BM.History = previous and previous.history or {}
+    BM.UpdateProfessionSkills()
     BM.UpdateRoster(); BM.UpdateParty(); BM.Capture()
     return true
 end
@@ -202,6 +203,7 @@ function BM.Capture()
     if not BM.Integer(level, 1, 100) or not BM.ClassColors[class] then return end
     local now, day = BM.Now(), BM.Day()
     local p = { at = now, level = level, class = class, zone = BM.Text(BM.Read(GetRealZoneText)), items = {}, quests = {}, pvp = BM.PVP, history = BM.History }
+    p.professions = BM.Character.professions
     p.xp, p.xpMax = readXP(level)
     local gold = BM.Read(GetMoney)
     if BM.Integer(gold, 0, 100000000000) then p.gold = gold end

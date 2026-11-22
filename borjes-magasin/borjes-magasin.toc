@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: borjes-magasin
-## Notes: Guild PvP, dungeon quests, gold, gear and XP with hidden guild addon sync.
+## Notes: Guild PvP, dungeon quests, gold, gear, XP and learned profession recipes with guild addon sync.
 ## Author: ja
-## Version: 0.5.0
+## Version: 0.6.0
 ## X-Curse-Project-ID: 1796534
 ## SavedVariables: BorjesMagasinDB
 ## IconTexture: Interface\AddOns\borjes-magasin\Textures\MinimapIcon
@@ -11,7 +11,9 @@ Data.lua
 Dungeons.lua
 Profiler.lua
 Codec.lua
+Professions.lua
 Capture.lua
+ProfessionWire.lua
 Sync.lua
 SelfTest.lua
 UI.lua

@@ -1,8 +1,9 @@
 local _, BM = ...
 BM.PREFIX = "BorjesMagasin1"
 local CHUNK, MAX_CHUNKS = 180, 89
-local assemblies, completed, helloSeen = {}, {}, {}
+local assemblies, completed, helloSeen = {S = {}, P = {}}, {S = {}, P = {}}, {}
 local pending, current, hello, due = false, nil, false, 0
+local book, followingBook, lastBookSignature
 local serial, lastStart, lastHello, lastPacket = 0, -60, -60, -60
 local timerPending, generation, deadline, loggingOut, lastSharedSignature = false, 0, 0, false, nil
 local heartbeatGeneration, pendingReason = 0, nil
@@ -80,12 +81,14 @@ function BM.SetHeartbeatMinutes(minutes)
     BM.DB.heartbeatMinutes = minutes
     if pendingReason == "heartbeat" then pending, pendingReason = false, nil end
     if current and current.reason == "heartbeat" then current = nil end
+    if followingBook and followingBook.reason == "heartbeat" then followingBook = nil end
+    if book and book.reason == "heartbeat" then book, followingBook = followingBook, nil end
     BM.ScheduleHeartbeat()
     BM.RebuildMembers()
     return true
 end
 local function wake()
-    if timerPending or not enabled() or not (pending or current or hello) then return end
+    if timerPending or not enabled() or not (pending or current or hello or book) then return end
     timerPending = true
     local token = generation
     C_Timer.After(.4, function()
@@ -96,6 +99,7 @@ local function wake()
             diagnostic.error = BM.Text(tostring(err), 240)
             record("tick error", diagnostic.error)
             pending, current, hello = false, nil, false
+            book, followingBook = nil, nil
             BM.SyncError = "Sync stopped; /bm debug"
             BM.SaveSyncReport()
             notify()
@@ -106,7 +110,8 @@ local function wake()
 end
 function BM.ResetSync()
     record("reset", BM.GuildScope)
-    assemblies, completed, helloSeen = {}, {}, {}
+    assemblies, completed, helloSeen = {S = {}, P = {}}, {S = {}, P = {}}, {}
+    book, followingBook, lastBookSignature = nil, nil, nil
     pending, current, hello, due, lastStart, lastHello = false, nil, false, 0, -60, -60
     generation, timerPending, loggingOut, lastSharedSignature = generation + 1, false, false, nil
     pendingReason = nil
@@ -162,6 +167,7 @@ function BM.SyncStatus()
     if BM.SyncError then return BM.SyncError end
     if current then return "Sending snapshot " .. (current.next - 1) .. "/" .. current.count end
     if pending or hello then return "Sync queued" end
+    if book then return "Sending professions " .. (book.next - 1) .. "/" .. book.count end
     local request = BM.SyncRequest
     if request and request.sent then
         if request.count > 0 then return "Received " .. request.count .. " guild snapshot" .. (request.count == 1 and "" or "s") end
@@ -172,7 +178,7 @@ function BM.SyncStatus()
 end
 function BM.SyncButtonText()
     if not enabled() then return "Sync now" end
-    if current then return "Sending..." end
+    if current or book then return "Sending..." end
     if pending or hello then return "Sync queued..." end
     return "Sync now"
 end
@@ -212,22 +218,63 @@ local function send(message)
     notify()
     return false
 end
-local function transfer(signature)
-    local payload = BM.Character and BM.Character.wire
-    if not payload then BM.SyncError = "Snapshot unavailable"; pending = false; return end
+local function newTransfer(payload, reason, signature)
     serial = serial + 1
     return { payload = payload, id = session .. "-" .. serial, count = math.ceil(#payload / CHUNK), next = 1,
-        started = GetTime(), reason = pendingReason, signature = signature or BM.PackProfile(BM.SelfProfile, true) }
+        started = GetTime(), reason = reason, signature = signature }
 end
-local function sendNext()
-    local c = current
-    local message = "1|S|" .. c.id .. "|" .. c.next .. "|" .. c.count .. "|" .. c.payload:sub((c.next - 1) * CHUNK + 1, c.next * CHUNK)
+local function queueBooks(reason)
+    local signature = BM.PackProfessions(BM.Character and BM.Character.professions)
+    if not signature then return end
+    local explicit = reason ~= "heartbeat" and reason ~= "logout"
+    if reason == "logout" then
+        followingBook = nil
+        if book and book.signature ~= signature then book = nil end
+    end
+    if not book and not explicit and signature == lastBookSignature then return end
+    if book and book.signature == signature and (not explicit or book.next == 1) then
+        if followingBook and followingBook.signature ~= signature then
+            if followingBook.reason == "heartbeat" or book.next == 1 then followingBook = nil; return end
+            reason = followingBook.reason -- a peer still needs the whole latest book
+        else return end
+    end
+    local nextBook = newTransfer(BM.Now() .. ":" .. signature, reason, signature)
+    -- A new arrival may have missed the beginning of a large book. Finish
+    -- the active transfer, then send at most one coalesced follow-up.
+    if book then followingBook = nextBook else book = nextBook end
+end
+local function transfer(signature, reason)
+    local payload = BM.Character and BM.Character.wire
+    if not payload then BM.SyncError = "Snapshot unavailable"; pending = false; return end
+    queueBooks(reason)
+    return newTransfer(payload, reason, signature or BM.PackProfile(BM.SelfProfile, true))
+end
+local function sendPart(c, kind)
+    local message = "1|" .. kind .. "|" .. c.id .. "|" .. c.next .. "|" .. c.count .. "|" .. c.payload:sub((c.next - 1) * CHUNK + 1, c.next * CHUNK)
     lastPacket = GetTime()
     if not send(message) then return false end
     c.next = c.next + 1
+    return true
+end
+local function sendNext()
+    local c = current
+    if not sendPart(c, "S") then return false end
     if c.next > c.count then
         current = nil; lastSharedSignature = c.signature
         BM.LastSent = BM.Now(); BM.RebuildMembers()
+    end
+    notify()
+    return true
+end
+local function nextBook()
+    book, followingBook = followingBook, nil
+    if book then book.started = GetTime() end
+end
+local function sendBookPart()
+    if not sendPart(book, "P") then return false end
+    if book.next > book.count then
+        lastBookSignature = book.signature
+        nextBook()
     end
     notify()
     return true
@@ -236,9 +283,10 @@ function BM.SyncTick()
     diagnostic.ticks = diagnostic.ticks + 1
     local now = GetTime()
     if not enabled() or now - lastPacket < .4 then return end
-    if not (pending or current or hello) then return end
-    if now > deadline then
+    if not (pending or current or hello or book) then return end
+    if (pending or current or hello) and now > deadline then
         pending, current, hello = false, nil, false
+        book, followingBook = nil, nil
         record("timeout", BM.SyncError)
         BM.SyncError = BM.SyncError or "Sync timed out; use Sync now"
         notify()
@@ -252,10 +300,16 @@ function BM.SyncTick()
     end
     if not current and pending and now - lastStart >= 30 and BM.SelfProfile then
         BM.Capture()
-        current = transfer()
+        current = transfer(nil, pendingReason)
         pending, lastStart = false, now
     end
-    if not current then return end
+    if not current then
+        if book then
+            if now - book.started > 450 then nextBook(); notify()
+            elseif not sendBookPart() then due = now + 10 end
+        end
+        return
+    end
     if now - current.started > 80 then current = nil; pending = true; due = now + 10; return end
     if not sendNext() then due = now + 10 end
 end
@@ -270,6 +324,7 @@ end
 function BM.CancelLogout()
     if not loggingOut then return end
     loggingOut, pending, current, hello = false, false, nil, false
+    book, followingBook = nil, nil
     generation, timerPending = generation + 1, false
     BM.ScheduleHeartbeat()
 end
@@ -278,13 +333,20 @@ function BM.FlushLogout()
     BM.Capture() -- Always persist the latest local data, even when sharing is paused.
     generation, timerPending, pending, hello = generation + 1, false, false, false
     heartbeatGeneration = heartbeatGeneration + 1
-    if not enabled() or not BM.SelfProfile then current = nil; return end
+    if not enabled() or not BM.SelfProfile then current, book, followingBook = nil, nil, nil; return end
     local signature = BM.PackProfile(BM.SelfProfile, true)
-    if signature == lastSharedSignature then current = nil; return end
-    if not current or current.signature ~= signature then current = transfer(signature) end
+    if signature == lastSharedSignature then current = nil
+    elseif not current or current.signature ~= signature then current = transfer(signature, "logout") end
+    queueBooks("logout")
     -- No timers run after PLAYER_LOGOUT. Try the remaining bounded packets now;
     -- stop on the first client restriction/throttle. Delivery is best effort.
-    while current do if not sendNext() then current = nil; break end end
+    while current do
+        if not sendNext() then current, book, followingBook = nil, nil, nil; return end
+    end
+    -- Only send a finishing recipe packet if it fits the normal pacing.
+    -- The next login retries books that need more time than logout allowed.
+    if book and book.next == book.count and GetTime() - lastPacket >= .4 then sendBookPart() end
+    book, followingBook = nil, nil
 end
 function BM.Receive(prefix, message, channel, sender)
     if BM.Secret(prefix) or BM.Secret(message) or BM.Secret(channel) or BM.Secret(sender) then return end
@@ -297,38 +359,48 @@ function BM.Receive(prefix, message, channel, sender)
     if peer == BM.SelfID then reject("self echo"); return end
     if not peer or not BM.Roster[peer] then reject("unknown guild sender"); record("unknown sender", peer); return end
     local now = GetTime()
-    for id, a in pairs(assemblies) do if now - a.started > 90 then assemblies[id] = nil end end
     if message == "1|H" then
         if not helloSeen[peer] or now - helloSeen[peer] >= 30 then helloSeen[peer] = now; BM.QueueSnapshot() end
         return
     end
-    local id, part, count, chunk = message:match("^1|S|([%d%-]+)|(%d+)|(%d+)|(.*)$")
+    local kind, id, part, count, chunk = message:match("^1|([SP])|([%d%-]+)|(%d+)|(%d+)|(.*)$")
     part, count = tonumber(part), tonumber(count)
-    if not id or #id > 32 or not part or not count or part < 1 or count < 1 or count > MAX_CHUNKS or part > count or #chunk < 1 or #chunk > CHUNK then reject("packet format"); return end
-    if completed[peer] == id then return end
-    local a = assemblies[peer]
+    local limit = kind == "P" and BM.MAX_PROFESSION_BYTES or BM.MAX_WIRE_BYTES
+    if not id or #id > 32 or not part or not count or part < 1 or count < 1 or count > math.ceil(limit / CHUNK) or part > count or #chunk < 1 or #chunk > CHUNK then reject("packet format"); return end
+    local inbox, done = assemblies[kind], completed[kind]
+    local ttl = kind == "P" and 450 or 90
+    for senderID, active in pairs(inbox) do if now - active.started > ttl then inbox[senderID] = nil end end
+    if done[peer] == id then return end
+    local a = inbox[peer]
     if not a or a.id ~= id then
         -- One bounded assembly per known member; never allocate by attacker-controlled message IDs.
-        local size = 0; for _ in pairs(assemblies) do size = size + 1 end
+        local size = 0; for _ in pairs(inbox) do size = size + 1 end
         if not a and size >= 64 then return end
         a = { id = id, total = count, pieces = {}, received = 0, bytes = 0, started = now }
-        assemblies[peer] = a
+        inbox[peer] = a
     end
-    if a.total ~= count then assemblies[peer] = nil; return end
+    if a.total ~= count then inbox[peer] = nil; return end
     if a.pieces[part] then
-        if a.pieces[part] ~= chunk then assemblies[peer] = nil end
+        if a.pieces[part] ~= chunk then inbox[peer] = nil end
         return
     end
     a.pieces[part], a.received, a.bytes = chunk, a.received + 1, a.bytes + #chunk
-    if a.bytes > BM.MAX_WIRE_BYTES then assemblies[peer] = nil; return end
+    if a.bytes > limit then inbox[peer] = nil; return end
     if a.received ~= a.total then return end
-    assemblies[peer] = nil
+    inbox[peer] = nil
     local wire = table.concat(a.pieces)
+    if kind == "P" then
+        if BM.StoreGuildProfessions(peer, wire) then
+            done[peer] = id
+            BM.RebuildMembers()
+        else reject("profession snapshot") end
+        return
+    end
     local p = BM.UnpackProfile(wire)
     if not p or not BM.GuildCache then reject("snapshot format"); return end
     local old = BM.GuildCache[peer]
     if old and old.profile and p.at < old.profile.at then return end
-    completed[peer] = id
+    done[peer] = id
     BM.GuildCache[peer] = { wire = wire, profile = p, received = BM.Now() }
     diagnostic.accepted = diagnostic.accepted + 1
     record("snapshot", peer)

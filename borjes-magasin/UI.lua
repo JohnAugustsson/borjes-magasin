@@ -414,6 +414,178 @@ local function createGear(parent)
     end
     return p
 end
+local function recipeName(id)
+    local name = BM.Read(C_Spell and C_Spell.GetSpellName, id)
+    if not name and C_Spell and C_Spell.GetSpellInfo then
+        local info = BM.Read(C_Spell.GetSpellInfo, id)
+        if type(info) == "table" then name = info.name end
+    end
+    if not name then name = BM.Read(GetSpellInfo, id) end
+    name = BM.Text(name, 160)
+    if name ~= "" then return name end
+end
+
+local function createProfessions(parent)
+    local p = CreateFrame("Frame", nil, parent); p:SetAllPoints()
+    p.rows, p.skills, p.recipeRows = {}, {}, {}
+    local names, requested = {}, {}
+    local side = surface(p, 0, 0, 192, 278)
+    label(side, 8, 4, 176, 18, "MEMBERS", 10, C.gold)
+    p.scroll = scroll(side, 4, 26, 184, 246)
+    p.empty = label(side, 6, 108, 180, 36, "No matching members.", 11, C.muted, "CENTER")
+    p.details = surface(p, 200, 0, 584, 278)
+    p.memberName = label(p.details, 10, 2, 564, 25, "", 15)
+    local skills = surface(p.details, 6, 30, 175, 242, C.bg)
+    label(skills, 8, 3, 158, 18, "PROFESSIONS", 10, C.gold)
+    p.skillScroll = scroll(skills, 4, 25, 167, 211)
+    local recipes = surface(p.details, 187, 30, 391, 242, C.bg)
+    p.recipeTitle = label(recipes, 8, 3, 263, 21, "Learned recipes", 12, C.gold)
+    p.count = label(recipes, 272, 3, 110, 21, "", 10, C.muted, "RIGHT")
+    local box = surface(recipes, 8, 28, 374, 24, C.row)
+    local search = CreateFrame("EditBox", nil, box)
+    search:SetPoint("LEFT", 5, 0); search:SetSize(332, 22); search:SetFontObject("GameFontHighlight")
+    search:SetAutoFocus(false); search:SetMaxLetters(80)
+    local hint = label(box, 5, 0, 330, 24, "Search learned recipes", 11, C.muted)
+    button(box, 348, 2, 22, 20, "x", function() search:SetText(""); search:ClearFocus() end)
+    p.recipeSearch = search
+    p.recipeScroll = scroll(recipes, 6, 58, 379, 179)
+    p.notice = label(recipes, 12, 68, 344, 110, "", 11, C.muted, "CENTER")
+    p.notice:SetWordWrap(true)
+    local rowHeight = 23
+    for i = 1, math.ceil(p.recipeScroll.viewportHeight / rowHeight) + 1 do
+        local row = button(p.recipeScroll.content, 0, 0, p.recipeScroll.contentWidth, rowHeight - 1, "", function() end)
+        row.label:SetJustifyH("LEFT")
+        row:SetScript("OnEnter", function(self)
+            if not self.recipe then return end
+            if names[self.recipe.id] and GameTooltip.SetSpellByID then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetSpellByID(self.recipe.id); GameTooltip:Show()
+            else tooltip(self, self.recipe.name, { "Recipe spell #" .. self.recipe.id }) end
+        end)
+        p.recipeRows[i] = row
+    end
+    function p:DrawRecipes()
+        local first = math.floor(self.recipeScroll:GetVerticalScroll() / rowHeight) + 1
+        for i, row in ipairs(self.recipeRows) do
+            local index = first + i - 1
+            local recipe = self.results and self.results[index]
+            row.recipe = recipe; row:SetShown(recipe ~= nil)
+            if recipe then
+                row:SetPoint("TOPLEFT", 0, -(index - 1) * rowHeight)
+                row.label:SetText(recipe.name)
+            end
+        end
+    end
+    p.recipeScroll:HookScript("OnVerticalScroll", function() p:DrawRecipes() end)
+    local function deferRecipes()
+        if p.refreshPending then return end
+        p.refreshPending = true
+        C_Timer.After(.12, function()
+            p.refreshPending = nil
+            if p:IsVisible() then p:RefreshRecipes(false) end
+        end)
+    end
+    function p:RefreshRecipes(reset)
+        local m, skill = self.member, self.skill
+        local book = skill and skill.recipes
+        local query = (search:GetText() or ""):lower():match("^%s*(.-)%s*$")
+        if book and not reset and self.completedBook == book and self.lastQuery == query then return end
+        self.results, self.visibleIDs = {}, {}
+        local now, requests, complete = GetTime(), 0, true
+        for _, id in ipairs(book or {}) do
+            self.visibleIDs[id] = true
+            if not names[id] and (not requested[id] or now - requested[id] >= 30) then
+                if requests < 16 then
+                    names[id] = recipeName(id)
+                    if not names[id] then
+                        requested[id] = now
+                        if C_Spell and C_Spell.RequestLoadSpellData then
+                            BM.Read(C_Spell.RequestLoadSpellData, id); requests = requests + 1
+                        end
+                    end
+                else deferRecipes() end
+            end
+            local name = names[id] or ("Recipe #" .. id)
+            if not names[id] then complete = false end
+            if query == "" or name:lower():find(query, 1, true) or tostring(id) == query then
+                self.results[#self.results + 1] = { id = id, name = name }
+            end
+        end
+        self.completedBook, self.lastQuery = complete and book or nil, query
+        table.sort(self.results, function(a, b)
+            if a.name == b.name then return a.id < b.id end
+            return a.name < b.name
+        end)
+        local n = #self.results
+        self.recipeTitle:SetText(skill and (skill.name .. " recipes") or "Learned recipes")
+        self.count:SetText(book and (query ~= "" and (n .. " of " .. #book) or (#book .. " learned")) or "")
+        box:SetShown(book ~= nil and #book > 0)
+        self.notice:SetShown(n == 0)
+        if n == 0 then
+            local notice
+            if not m or m.professions == nil then notice = "Profession data hasn't been shared yet."
+            elseif #m.professions == 0 then notice = "No professions learned."
+            elseif not book then notice = "No recipe book recorded for this profession."
+            elseif #book == 0 then notice = "No learned recipes in this book."
+            else notice = "No matching recipes." end
+            self.notice:SetText(notice)
+        end
+        local height = math.max(self.recipeScroll.viewportHeight, n * rowHeight)
+        self.recipeScroll.content:SetHeight(height)
+        self.recipeScroll:SetVerticalScroll(reset and 0 or math.min(self.recipeScroll:GetVerticalScroll(), height - self.recipeScroll.viewportHeight))
+        self:DrawRecipes()
+    end
+    search:SetScript("OnTextChanged", function(self)
+        hint:SetShown(self:GetText() == ""); p:RefreshRecipes(true)
+    end)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    p:SetScript("OnHide", function() search:ClearFocus() end)
+    pcall(p.RegisterEvent, p, "SPELL_DATA_LOAD_RESULT")
+    p:SetScript("OnEvent", function(_, _, id, success)
+        if BM.Secret(id) or BM.Secret(success) or not success or not requested[id] then return end
+        names[id] = recipeName(id)
+        if names[id] then requested[id] = nil end
+        if p:IsVisible() and p.visibleIDs and p.visibleIDs[id] then deferRecipes() end
+    end)
+    function p:Refresh()
+        local list = members(BM.State.query, "name", "week", true)
+        rowsFor(self, list, function(par, y, w) return memberRow(par, y, w, 34) end, function(row, m)
+            fillMember(row, m)
+            row.sub:SetText("Lv " .. m.level .. " " .. m.className)
+        end, 36)
+        local m = #list > 0 and BM.GetMember(BM.State.member) or nil
+        local profs = m and m.professions or {}
+        local memberChanged = self.memberID ~= (m and m.id)
+        local oldSkill = self.skill and self.skill.id
+        self.member, self.memberID = m, m and m.id
+        self.memberName:SetText(m and m.name or "")
+        self.memberName:SetTextColor(unpack(m and BM.ClassColors[m.class] or C.muted))
+        self.skill = profs[1]
+        for _, prof in ipairs(profs) do if prof.id == self.skillID then self.skill = prof; break end end
+        self.skillID = self.skill and self.skill.id
+        for i, prof in ipairs(profs) do
+            local b = self.skills[i]
+            if not b then
+                b = button(self.skillScroll.content, 0, (i - 1) * 38, self.skillScroll.contentWidth, 36, "", function(self)
+                    p.skillID = self.profID; p:Refresh()
+                end)
+                b.label:SetPoint("TOPLEFT", 6, -1); b.label:SetSize(self.skillScroll.contentWidth - 12, 18); b.label:SetJustifyH("LEFT")
+                b.rank = label(b, 6, 19, self.skillScroll.contentWidth - 12, 15, "", 10, C.muted)
+                self.skills[i] = b
+            end
+            b.profID = prof.id; b.label:SetText(prof.name)
+            b.rank:SetText(prof.maxRank and prof.maxRank > 0 and (prof.rank .. " / " .. prof.maxRank) or tostring(prof.rank or ""))
+            active(b, b.profID == self.skillID); b:Show()
+        end
+        for i = #profs + 1, #self.skills do self.skills[i]:Hide() end
+        local height = math.max(self.skillScroll.viewportHeight, #profs * 38)
+        self.skillScroll.content:SetHeight(height)
+        self.skillScroll:SetVerticalScroll(memberChanged and 0 or math.min(self.skillScroll:GetVerticalScroll(), height - self.skillScroll.viewportHeight))
+        local changed = memberChanged or oldSkill ~= self.skillID
+        if changed and search:GetText() ~= "" then search:SetText("") else self:RefreshRecipes(changed) end
+    end
+    return p
+end
 local function createSettings(parent)
     local p = surface(parent, 0, 0, 784, 278)
     label(p, 16, 14, 740, 26, "Guild sync", 18, C.gold)
@@ -489,26 +661,27 @@ function BM.CreateGuildPanel(host)
     window.status = label(heading, 440, 3, 284, 30, "", 10, C.gold, "RIGHT")
     window.tabs, window.pages = {}, {}
     local tabX = 8
-    for _, tab in ipairs({ { "pvp", "World PvP", 92 }, { "quests", "Dungeon Quests", 112 }, { "gold", "Gold", 58 }, { "gear", "Gear", 58 }, { "settings", "Settings", 76 } }) do
+    for _, tab in ipairs({ { "pvp", "World PvP", 82 }, { "quests", "Dungeon Quests", 103 }, { "gold", "Gold", 44 },
+        { "gear", "Gear", 46 }, { "professions", "Professions", 88 }, { "settings", "Settings", 64 } }) do
         local id = tab[1]
         window.tabs[id] = button(window, tabX, 7, tab[3], 28, tab[2], function() BM.ShowTab(id) end)
         tabX = tabX + tab[3] + 6
     end
-    window.partyFilter = button(window, 438, 7, 120, 28, "Party only: Off", function()
+    window.partyFilter = button(window, 471, 7, 102, 28, "Party only: Off", function()
         BM.State.partyOnly = not BM.State.partyOnly; BM.DB.partyOnly = BM.State.partyOnly
         BM.UpdateParty()
         for _, page in pairs(window.pages) do if page.rows then page.scroll:SetVerticalScroll(0) end end
         BM.Refresh()
     end)
     window.partyFilter:SetScript("OnEnter", function(self)
-        tooltip(self, "Party only", { "Filter all four views to your party.", "Shows guild members in your current party (or raid subgroup).", "You are included. Members outside the guild are not listed." })
+        tooltip(self, "Party only", { "Shows guild members in your current party (or raid subgroup).", "You are included." })
     end)
-    local searchBox = surface(window, 566, 7, 226, 28)
+    local searchBox = surface(window, 581, 7, 211, 28)
     window.searchBox = searchBox
     local search = CreateFrame("EditBox", nil, searchBox)
-    search:SetPoint("LEFT", 8, 0); search:SetSize(184, 26); search:SetFontObject("GameFontHighlight")
+    search:SetPoint("LEFT", 8, 0); search:SetSize(167, 26); search:SetFontObject("GameFontHighlight")
     search:SetAutoFocus(false); search:SetMaxLetters(60)
-    local placeholder = label(searchBox, 8, 0, 184, 28, "Search members or classes", 11, C.muted)
+    local placeholder = label(searchBox, 8, 0, 167, 28, "Search members or classes", 11, C.muted)
     search:SetScript("OnTextChanged", function(self)
         BM.State.query = self:GetText(); placeholder:SetShown(BM.State.query == "")
         if window.pages.pvp then
@@ -518,13 +691,13 @@ function BM.CreateGuildPanel(host)
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus(); BM.Close() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    button(searchBox, 198, 3, 24, 22, "x", function() search:SetText(""); search:ClearFocus() end)
+    button(searchBox, 182, 3, 24, 22, "x", function() search:SetText(""); search:ClearFocus() end)
     window.search = search
     local content = CreateFrame("Frame", nil, window)
     content:SetPoint("TOPLEFT", 8, -43); content:SetSize(784, 278)
     window.pages.pvp = createPVP(content); window.pages.quests = createQuests(content)
     window.pages.gold = createGold(content); window.pages.gear = createGear(content)
-    window.pages.settings = createSettings(content)
+    window.pages.professions = createProfessions(content); window.pages.settings = createSettings(content)
     window.footer = label(window, 8, 331, 430, 24, "", 10, C.muted)
     window.sync = button(window, 446, 331, 198, 24, "Sync now", function() BM.RequestSync(true); BM.Refresh() end)
     window.sync:SetScript("OnEnter", function(self)
@@ -532,7 +705,7 @@ function BM.CreateGuildPanel(host)
     end)
     window.sharing = button(window, 652, 331, 140, 24, "Pause sharing", function() BM.ToggleSharing(); BM.Refresh() end)
     window.sharing:SetScript("OnEnter", function(self)
-        tooltip(self, "Guild data sharing", { "Shares gold, equipped items, tracked dungeon quests and PvP counters.", "Pausing stops sending and receiving; local tracking continues.", "Previously received copies remain on other guild members' clients." })
+        tooltip(self, "Guild data sharing", { "Shares gold, gear, dungeon quests, PvP counters, professions and learned recipes.", "Pausing stops sending and receiving; local tracking continues.", "Previously received copies remain on other guild members' clients." })
     end)
     window:SetScript("OnHide", function() search:ClearFocus(); GameTooltip:Hide() end)
     BM.ApplyScale(); BM.Refresh()

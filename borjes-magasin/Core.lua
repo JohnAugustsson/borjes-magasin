@@ -46,6 +46,12 @@ local eventNames = { "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "P
     "GROUP_ROSTER_UPDATE", "CHAT_MSG_ADDON", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
     "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "GET_ITEM_INFO_RECEIVED", "QUEST_DATA_LOAD_RESULT", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "PARTY_KILL" }
 for _, event in ipairs(eventNames) do events:RegisterEvent(event) end
+local professionEvents = {
+    SKILL_LINES_CHANGED = true, NEW_RECIPE_LEARNED = true, TRADE_SKILL_SHOW = true,
+    TRADE_SKILL_CLOSE = true, TRADE_SKILL_DATA_SOURCE_CHANGING = true,
+    TRADE_SKILL_DATA_SOURCE_CHANGED = true, TRADE_SKILL_LIST_UPDATE = true,
+}
+for event in pairs(professionEvents) do pcall(events.RegisterEvent, events, event) end
 local rosterQueued = false
 local function rosterChanged()
     if rosterQueued then return end
@@ -64,6 +70,7 @@ local function onEvent(_, event, ...)
         if BM.DB then BM.AttachGuildUI(); BM.HookCharacterPane() end
     elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then login(); BM.MarkDirty(); rosterChanged()
     elseif not BM.DB then return
+    elseif professionEvents[event] then BM.ProfessionEvent(event, a)
     elseif event == "CHAT_MSG_ADDON" then if not BM.ReceiveSelfTest(...) then BM.Receive(...) end
     elseif event == "PARTY_KILL" then BM.RecordKill(a, b)
     elseif event == "PLAYER_TARGET_CHANGED" then BM.ObserveEnemy("target")

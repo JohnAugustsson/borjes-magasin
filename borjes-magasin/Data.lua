@@ -1,6 +1,6 @@
 local _, BM = ...
 
-BM.VERSION = "0.5.0"
+BM.VERSION = "0.6.0"
 BM.MAX_LEVEL = 60
 BM.ClassColors = {
     WARRIOR = { .78, .61, .43 }, PALADIN = { .96, .55, .73 },
@@ -209,6 +209,18 @@ end }
 -- Resolve item names/icons only when a member's equipment is actually viewed.
 local memberMeta = { __index = function(m, key)
     if key == "gear" then local gear = BM.GearView(m.itemStrings); rawset(m, key, gear); return gear end
+    if key == "professions" or key == "professionsAt" then
+        local professions, at
+        if m.id == BM.SelfID then
+            professions = BM.Character and BM.Character.professions
+        else
+            professions, at = BM.GetGuildProfessions(m.id)
+        end
+        rawset(m, "professions", professions)
+        rawset(m, "professionsAt", at)
+        if key == "professions" then return professions end
+        return at
+    end
 end }
 local membersDirty, refreshQueued = true, false
 function BM.EnsureMembers()

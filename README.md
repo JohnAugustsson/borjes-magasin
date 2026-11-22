@@ -1,6 +1,6 @@
 # borjes-magasin
 
-A dependency-free WoW Forever guild ledger, **version 0.4.0**, for Interface 16001.
+A dependency-free WoW Forever guild ledger, **version 0.6.0**, for Interface 16001.
 The roster and statistics now come from the client and guild addon messages.
 There are no built-in fictional members or statistics.
 
@@ -18,6 +18,20 @@ Open the standard Guild & Communities window and click its **bear tab**.
 The ledger follows the normal guild window; native tabs and closing still work.
 Opening during combat waits until combat ends. Drag the minimap bear along the
 outer ring to reposition it.
+
+### Guild professions
+
+Open **Professions**, select a guild member, then pick one of their professions
+to browse or search their learned recipes. The member list supports the usual
+name search and party filter. Open each of your own crafting books with its
+search and filters cleared to record the fullest recipe list. **Sync now**
+shares the latest collection, and the
+regular sync schedule also carries profession updates. Previously shared
+collections remain available when a member is offline.
+
+Guildmates need version 0.6.0 or later to share professions. A member who has
+never shared, a crafting book that has never been opened, and a scanned book
+with no learned recipes have separate states in the tab.
 
 Version 0.3.1 fixes the guild-chat scrollbar showing above the ledger. Its
 native HIGH drawing layer is temporarily lowered while the bear tab is active,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — 2026-11-21
+
+- Add a Professions tab to the guild ledger. Select a member to see their
+  profession skills and search the recipes they have learned.
+- Record recipes from your own opened crafting books. Share them on the existing
+  guild sync schedule or with **Sync now**, and browse the last received
+  collection while the crafter is offline.
+- Keep profession data separate from gear and quest snapshots so guildmates on
+  0.5.0 can continue exchanging those snapshots while they update.
+
 ## 0.5.0 — 2026-11-15
 
 - List all 35 Forever dungeons and wings, including all nine new dungeons.
