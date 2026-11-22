@@ -2,7 +2,7 @@
 ## Title: borjes-magasin
 ## Notes: Guild PvP, dungeon quests, gold, gear, XP and learned profession recipes with guild addon sync.
 ## Author: ja
-## Version: 0.6.0
+## Version: 0.7.0
 ## X-Curse-Project-ID: 1796534
 ## SavedVariables: BorjesMagasinDB
 ## IconTexture: Interface\AddOns\borjes-magasin\Textures\MinimapIcon

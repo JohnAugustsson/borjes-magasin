@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-11-22
+
+- Open the guild ledger in a larger, movable window with `/bm` or the minimap bear. It remembers its position, fits smaller displays, and leaves guild chat and the roster available.
+- Browse guildmates’ professions and trained recipes, including their last shared books while offline. Recipes follow the category headings and order from the profession window. Search the selected book by recipe name, spell ID, or category.
+- After updating, open each of your profession books and use **Sync now** to share its categories. Existing recipe lists remain readable.
+
 ## 0.6.0 — 2026-11-21
 
 - Add a Professions tab to the guild ledger. Select a member to see their

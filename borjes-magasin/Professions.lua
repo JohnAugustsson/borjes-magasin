@@ -38,9 +38,12 @@ function BM.RefreshProfessions(confirmRemoval)
                 local last = findSkill(old, id)
                 if last and last.name == name and last.rank == rank and last.maxRank == maxRank then
                     list[#list + 1] = last
+                    if old[#list] ~= last then different = true end
                 else
+                    local keep = last and rank >= last.rank
                     list[#list + 1] = {id=id, name=name, rank=rank, maxRank=maxRank,
-                        recipes=last and rank >= last.rank and last.recipes or nil}
+                        recipes=keep and last.recipes or nil, categories=keep and last.categories or nil,
+                        recipeCategories=keep and last.recipeCategories or nil}
                     different = true
                 end
             end
@@ -61,7 +64,6 @@ function BM.RefreshProfessions(confirmRemoval)
     end
     missingCandidate = nil
     if different or #list ~= #old then
-        table.sort(list, function(x, y) return x.id < y.id end)
         changed(list)
     end
     return true
@@ -90,7 +92,56 @@ local function ownBook()
     return ownerOf(base) or ownerOf(child), type(child) == "table" and child.professionID or nil
 end
 
-local function saveRecipes(skill, found, complete)
+-- The Forever recipe book gets the leaf from recipeInfo.categoryID and walks
+-- GetCategoryInfo(parentCategoryID). Only publish paths that reach a root.
+local function nativeCategories(api, prior)
+    local cache = {}
+    return function(id)
+        if cache[id] ~= nil then return cache[id] end
+        local raw = BM.Read(api.GetCategoryInfo, id)
+        local node
+        if type(raw) == "table" and not BM.Secret(raw.categoryID) and (raw.categoryID == nil or raw.categoryID == id) then
+            local parent, name, order = raw.parentCategoryID, raw.name, raw.uiOrder
+            if not BM.Secret(parent) and (parent == nil or parent == 0 or validID(parent))
+                    and not BM.Secret(name) and type(name) == "string" and name ~= "" and BM.Text(name) == name then
+                if not BM.Integer(order, 0, 1000000) then order = prior and prior[id] and prior[id].order or 0 end
+                node = {name=name, parentID=validID(parent) and parent or nil, order=order}
+            end
+        end
+        cache[id] = node or false
+        return node
+    end
+end
+
+-- Memoize shared branches. No partial path, detached parent or loop goes into
+-- the character's data, even when an API call fails midway through a branch.
+local function categoryTree(lookup)
+    local nodes, depths, count = {}, {}, 0
+    local function attach(leaf)
+        if not validID(leaf) then return end
+        if depths[leaf] then return true end
+        local path, id = {}, leaf
+        while id and not depths[id] do
+            if #path >= 16 or count + #path >= 256 then return end
+            local node = lookup(id)
+            if not node then return end
+            path[#path + 1] = id
+            id = node.parentID
+        end
+        local depth = id and depths[id] or 0
+        if depth + #path > 16 then return end
+        for i = #path, 1, -1 do
+            depth = depth + 1
+            id = path[i]
+            nodes[id], depths[id] = lookup(id), depth
+        end
+        count = count + #path
+        return true
+    end
+    return nodes, attach
+end
+
+local function saveRecipes(skill, found, complete, captured, links)
     local old = skill.recipes
     -- A filtered or partly loaded result only provides positive evidence.
     if not complete then
@@ -103,15 +154,28 @@ local function saveRecipes(skill, found, complete)
         ids[#ids + 1] = id
     end
     table.sort(ids)
-    if old and #ids == #old then
-        local same = true
-        for i, id in ipairs(ids) do if id ~= old[i] then same = false; break end end
-        if same then return end
+    local oldCats, oldLinks = skill.categories or {}, skill.recipeCategories or {}
+    local categories, attach = categoryTree(function(id) return (captured and captured[id]) or oldCats[id] end)
+    local recipeCategories, same = {}, old ~= nil and #ids == #old
+    for i, id in ipairs(ids) do
+        local leaf = links and links[id] or oldLinks[id]
+        if attach(leaf) then recipeCategories[id] = leaf end
+        if same and (old[i] ~= id or oldLinks[id] ~= recipeCategories[id]) then same = false end
     end
+    if same then
+        for id, node in pairs(categories) do
+            local prior = oldCats[id]
+            if not prior or node.name ~= prior.name or node.parentID ~= prior.parentID or node.order ~= prior.order then
+                same = false; break
+            end
+        end
+    end
+    if same then return end
     local list = {}
     for i, current in ipairs(BM.Character.professions) do
         list[i] = current.id == skill.id and {id=current.id, name=current.name, rank=current.rank,
-            maxRank=current.maxRank, recipes=ids} or current
+            maxRank=current.maxRank, recipes=ids, categories=next(categories) and categories or nil,
+            recipeCategories=next(recipeCategories) and recipeCategories or nil} or current
     end
     changed(list)
 end
@@ -143,7 +207,8 @@ local function startScan(token, retry)
             if not listed[id] then scan[#scan + 1] = id end
         end
     end
-    local index, found = 1, {}
+    local index, found, links = 1, {}, {}
+    local categories, attach = categoryTree(nativeCategories(api, skill.categories))
     local function step()
         if token ~= generation then return end
         local current, activeChild = ownBook()
@@ -152,18 +217,20 @@ local function startScan(token, retry)
         for i = index, last do
             local id = scan[i]
             local info = validID(id) and BM.Read(api.GetRecipeInfo, id)
-            if type(info) ~= "table" or BM.Secret(info.learned) or type(info.learned) ~= "boolean"
-                    or (info.recipeID ~= nil and info.recipeID ~= id) then
+            if type(info) ~= "table" or not validID(info.recipeID) or info.recipeID ~= id
+                    or BM.Secret(info.learned) or type(info.learned) ~= "boolean"
+                    or BM.Secret(info.isDummyRecipe) or BM.Secret(info.isRecraft) then
                 complete = false
             elseif info.learned and not info.isDummyRecipe and not info.isRecraft then
                 -- Include genuinely learned recipes even without materials, a
                 -- nearby station, or an item output (e.g. an enchant).
                 found[id] = true
+                if attach(info.categoryID) then links[id] = info.categoryID end
             end
         end
         index = last + 1
         if index <= #scan then C_Timer.After(0, step); return end
-        saveRecipes(current, found, complete)
+        saveRecipes(current, found, complete, categories, links)
         if all and not complete and not retry then scheduleScan(true) end
     end
     step()

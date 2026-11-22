@@ -1,7 +1,7 @@
 local _, BM = ...
 BM.PREFIX = "BorjesMagasin1"
 local CHUNK, MAX_CHUNKS = 180, 89
-local assemblies, completed, helloSeen = {S = {}, P = {}}, {S = {}, P = {}}, {}
+local assemblies, completed, helloSeen = {S = {}, P = {}, C = {}}, {S = {}, P = {}, C = {}}, {}
 local pending, current, hello, due = false, nil, false, 0
 local book, followingBook, lastBookSignature
 local serial, lastStart, lastHello, lastPacket = 0, -60, -60, -60
@@ -110,7 +110,7 @@ local function wake()
 end
 function BM.ResetSync()
     record("reset", BM.GuildScope)
-    assemblies, completed, helloSeen = {S = {}, P = {}}, {S = {}, P = {}}, {}
+    assemblies, completed, helloSeen = {S = {}, P = {}, C = {}}, {S = {}, P = {}, C = {}}, {}
     book, followingBook, lastBookSignature = nil, nil, nil
     pending, current, hello, due, lastStart, lastHello = false, nil, false, 0, -60, -60
     generation, timerPending, loggingOut, lastSharedSignature = generation + 1, false, false, nil
@@ -224,21 +224,31 @@ local function newTransfer(payload, reason, signature)
         started = GetTime(), reason = reason, signature = signature }
 end
 local function queueBooks(reason)
-    local signature = BM.PackProfessions(BM.Character and BM.Character.professions)
-    if not signature then return end
+    local skills = BM.Character and BM.Character.professions
+    local base = BM.PackProfessions(skills)
+    if not base then return end
+    local parts = {base}
+    for _, skill in ipairs(skills) do
+        local extra = BM.PackProfessionCategories(skill)
+        if extra then parts[#parts + 1] = extra end
+    end
+    local signature = table.concat(parts, "\0")
     local explicit = reason ~= "heartbeat" and reason ~= "logout"
     if reason == "logout" then
         followingBook = nil
         if book and book.signature ~= signature then book = nil end
     end
     if not book and not explicit and signature == lastBookSignature then return end
-    if book and book.signature == signature and (not explicit or book.next == 1) then
+    local fresh = book and book.stage == 1 and book.next == 1
+    if book and book.signature == signature and (not explicit or fresh) then
         if followingBook and followingBook.signature ~= signature then
-            if followingBook.reason == "heartbeat" or book.next == 1 then followingBook = nil; return end
+            if followingBook.reason == "heartbeat" or fresh then followingBook = nil; return end
             reason = followingBook.reason -- a peer still needs the whole latest book
         else return end
     end
-    local nextBook = newTransfer(BM.Now() .. ":" .. signature, reason, signature)
+    local stamp = BM.Now() .. ":"
+    local nextBook = newTransfer(stamp .. base, reason, signature)
+    nextBook.parts, nextBook.stage, nextBook.stamp = parts, 1, stamp
     -- A new arrival may have missed the beginning of a large book. Finish
     -- the active transfer, then send at most one coalesced follow-up.
     if book then followingBook = nextBook else book = nextBook end
@@ -271,10 +281,17 @@ local function nextBook()
     if book then book.started = GetTime() end
 end
 local function sendBookPart()
-    if not sendPart(book, "P") then return false end
+    if not sendPart(book, book.stage == 1 and "P" or "C") then return false end
     if book.next > book.count then
-        lastBookSignature = book.signature
-        nextBook()
+        local nextStage = book.stage + 1
+        if book.parts[nextStage] then
+            local extra = newTransfer(book.stamp .. book.parts[nextStage], book.reason, book.signature)
+            extra.parts, extra.stage, extra.stamp = book.parts, nextStage, book.stamp
+            book = extra
+        else
+            lastBookSignature = book.signature
+            nextBook()
+        end
     end
     notify()
     return true
@@ -363,12 +380,12 @@ function BM.Receive(prefix, message, channel, sender)
         if not helloSeen[peer] or now - helloSeen[peer] >= 30 then helloSeen[peer] = now; BM.QueueSnapshot() end
         return
     end
-    local kind, id, part, count, chunk = message:match("^1|([SP])|([%d%-]+)|(%d+)|(%d+)|(.*)$")
+    local kind, id, part, count, chunk = message:match("^1|([SPC])|([%d%-]+)|(%d+)|(%d+)|(.*)$")
     part, count = tonumber(part), tonumber(count)
-    local limit = kind == "P" and BM.MAX_PROFESSION_BYTES or BM.MAX_WIRE_BYTES
+    local limit = kind == "S" and BM.MAX_WIRE_BYTES or BM.MAX_PROFESSION_BYTES
     if not id or #id > 32 or not part or not count or part < 1 or count < 1 or count > math.ceil(limit / CHUNK) or part > count or #chunk < 1 or #chunk > CHUNK then reject("packet format"); return end
     local inbox, done = assemblies[kind], completed[kind]
-    local ttl = kind == "P" and 450 or 90
+    local ttl = kind == "S" and 90 or 450
     for senderID, active in pairs(inbox) do if now - active.started > ttl then inbox[senderID] = nil end end
     if done[peer] == id then return end
     local a = inbox[peer]
@@ -389,8 +406,9 @@ function BM.Receive(prefix, message, channel, sender)
     if a.received ~= a.total then return end
     inbox[peer] = nil
     local wire = table.concat(a.pieces)
-    if kind == "P" then
-        if BM.StoreGuildProfessions(peer, wire) then
+    if kind ~= "S" then
+        local store = kind == "P" and BM.StoreGuildProfessions or BM.StoreGuildProfessionCategories
+        if store(peer, wire) then
             done[peer] = id
             BM.RebuildMembers()
         else reject("profession snapshot") end

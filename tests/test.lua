@@ -9,7 +9,7 @@ Mock.Fire("ADDON_LOADED", "borjes-magasin")
 Mock.Fire("PLAYER_LOGIN")
 Mock.Advance(2)
 BM.Open()
-check(BM.Window:IsVisible() and BM.Window:GetParent() == CommunitiesFrame, "Ledger opens inside the standard guild window")
+check(BM.Window:IsVisible() and BM.Window:GetParent() == UIParent and not CommunitiesFrame, "Ledger opens without loading Guild & Communities")
 check(#BM.Members == 3, "Real guild roster loaded from client API")
 check(BM.GetMember("clara-forever").gold == nil, "No invented data for members without snapshots")
 check(SLASH_BORJESMAGASIN1 == "/borjes" and SLASH_BORJESMAGASIN2 == "/bm", "Slash command aliases")
@@ -70,7 +70,7 @@ for _, tab in ipairs({ "pvp", "quests", "gold", "gear" }) do
         if row:IsShown() then count = count + 1; onlyParty = onlyParty and row.member.inParty end
     end
     check(count == 2 and onlyParty, "Party filter applies to " .. tab)
-    Mock.Snapshot(CommunitiesFrame, "tests/" .. tab .. "-party.json")
+    Mock.Snapshot(BM.Window, "tests/" .. tab .. "-party.json")
 end
 BM.Window.search:SetText("warrior")
 check(gear.rows[1].member.id == "alice-forever" and not gear.rows[2]:IsShown(), "Class search intersects party membership")
@@ -117,7 +117,7 @@ for _, minutes in ipairs({ 5, 10, 15, 30, 0 }) do
     Mock.Click(settings.heartbeatButtons[minutes])
     check(BM.GetHeartbeatMinutes() == minutes and BM.DB.heartbeatMinutes == minutes, "Heartbeat setting is applied and persisted")
 end
-Mock.Snapshot(CommunitiesFrame, "tests/settings.json")
+Mock.Snapshot(BM.Window, "tests/settings.json")
 BM.ShowTab("pvp")
 check(BM.Window.partyFilter:IsVisible() and BM.Window.searchBox:IsVisible(), "Member filters return when leaving Settings")
 for _, name in ipairs({ "pvp", "quests", "gold", "gear" }) do BM.ShowTab(name) end
@@ -128,68 +128,44 @@ for i = 1, 40 do
 end
 check(#Mock.objects == frames, "Refresh reuses widgets without leaking frames")
 BM.Window.search:SetText("")
-CommunitiesFrame:SetSize(714, 400); BM.ApplyScale()
-check(BM.Window:GetScale() * 800 <= 700, "Embedded panel fits a resized guild window")
-CommunitiesFrame:SetSize(814, 426); BM.ResetPosition()
-check(BM.Window:GetScale() == 1, "Default guild size uses full-sized text")
+local width, height = BM.Window:GetWidth(), BM.Window:GetHeight()
+check(width > 814 and height > 426, "The ledger provides more room than the native guild frame")
+UIParent:SetSize(780, 440); Mock.Fire("DISPLAY_SIZE_CHANGED")
+check(BM.Window:GetScale() * width <= 764 and BM.Window:GetScale() * height <= 424, "Ledger fits smaller screens")
+UIParent:SetSize(1920, 1080); Mock.Fire("UI_SCALE_CHANGED")
+check(BM.Window:GetScale() == 1, "Full-size display restores the original window scale")
+local heading = BM.Window.close:GetParent()
+local getCenter = BM.Window.GetCenter
+BM.Window.GetCenter = function() return 1900, 980 end
+heading.scripts.OnDragStart(heading); heading.scripts.OnDragStop(heading)
+check(BM.DB.windowAnchor.x > 0 and BM.DB.windowAnchor.y > 0, "Dragging persists a position relative to the display")
+BM.Window.GetCenter = getCenter
+UIParent:SetSize(780, 440); Mock.Fire("DISPLAY_SIZE_CHANGED")
+local _, _, _, x, y = BM.Window:GetPoint()
+check(math.abs(x) <= (780 / BM.Window:GetScale() - width) / 2 + .01 and
+    math.abs(y) <= (440 / BM.Window:GetScale() - height) / 2 + .01, "A saved position is clamped after a resolution change")
+UIParent:SetSize(1920, 1080); BM.ResetPosition()
+local point, relative, _, resetX, resetY = BM.Window:GetPoint()
+check(point == "CENTER" and relative == UIParent and resetX == 0 and resetY == 0 and not BM.DB.windowAnchor, "Reset centers the window")
+check(#UISpecialFrames == 1 and UISpecialFrames[1] == "BorjesMagasinPanel", "Escape can close the standalone ledger")
 SlashCmdList.BORJESMAGASIN(""); check(not BM.Window:IsShown(), "Slash toggles closed")
-SlashCmdList.BORJESMAGASIN(""); check(BM.Window:IsShown(), "Slash toggles open")
-local host = CommunitiesFrame
-check(BM.GuildTab:GetChecked() and not host.RosterTab:GetChecked(), "Bear tab replaces native checked state")
-check(host.NativeContent:IsShown(), "Native content visibility is never overwritten")
-Mock.Click(host.ChatTab)
-check(not BM.GuildActive and not BM.Window:IsShown() and host.ChatTab:GetChecked(), "Native tab restores its content and checked state")
-local chatBar = host.Chat.ScrollBar
-check(host.Chat:IsVisible() and chatBar:GetFrameStrata() == "HIGH", "Native chat initially uses the HIGH scrollbar layer")
-Mock.Click(BM.GuildTab)
-check(Mock.IsAbove(BM.Window, chatBar), "Chat scrollbar must not draw or receive clicks above the ledger")
-check(host.Chat:IsShown() and chatBar:IsShown() and chatBar.scrollPosition == 37, "Preserve native chat visibility and scroll position")
-BM.Open()
-check(Mock.IsAbove(BM.Window, chatBar), "Opening an already active ledger retains the scrollbar layer")
-check(BM.Window:IsVisible() and BM.GuildActive, "Guild bear tab opens the embedded ledger")
-Mock.Click(host.ChatTab) -- Same native mode, early-return path.
-check(not BM.GuildActive and host.ChatTab:GetChecked(), "Clicking an already selected native mode still exits the ledger")
-check(chatBar:GetFrameStrata() == "HIGH" and chatBar:IsVisible(), "Same-mode Chat navigation restores the original scrollbar layer")
-Mock.Click(BM.GuildTab); Mock.Click(host.RosterTab)
-check(chatBar:GetFrameStrata() == "HIGH" and not chatBar:IsVisible(), "Different native mode restores the layer without revealing hidden chat")
-Mock.Click(host.ChatTab)
-Mock.Click(BM.Launcher)
-check(BM.GuildActive and host:IsShown(), "Minimap opens the bear tab directly")
-host:UpdateCommunitiesTabs()
-check(BM.GuildTab:GetChecked() and not host.ChatTab:GetChecked(), "Native roster updates keep the bear tab selected")
-Mock.Click(host.CloseButton)
-check(not BM.GuildActive and not BM.Window:IsVisible(), "Native close button closes the ledger too")
-check(chatBar:GetFrameStrata() == "HIGH", "Closing the guild window restores the native scrollbar layer")
+Mock.Click(BM.Launcher); check(BM.Window:IsShown(), "Minimap toggles open")
+local host = Mock.LoadGuildUI()
 ShowUIPanel(host)
-check(not BM.Window:IsShown() and host.ChatTab:GetChecked(), "Reopening the guild window shows the native page normally")
-host:SetSize(322, 406)
-check(not BM.GuildTab:IsShown(), "Bear tab hides in minimized chat view")
-check(chatBar:GetFrameStrata() == "HIGH", "Minimized native chat keeps the scrollbar layer")
-Mock.Click(BM.Launcher)
-check(host:GetWidth() == 814 and BM.Window:IsVisible(), "Minimap expands minimized guild window")
-check(Mock.IsAbove(BM.Window, chatBar), "Reopening from minimized chat covers the scrollbar again")
-host:SetSize(322, 406)
-check(not BM.GuildActive and chatBar:GetFrameStrata() == "HIGH", "Minimizing while the ledger is active restores the scrollbar")
-BM.Open()
+Mock.Click(host.ChatTab)
+local bar = host.Chat.ScrollBar
+check(BM.Window:IsVisible() and host.ChatTab:GetChecked() and bar:GetFrameStrata() == "HIGH",
+    "Both windows operate independently with the original native chat scrollbar")
+Mock.Click(BM.Window.close)
+check(host:IsVisible() and host.ChatTab:GetChecked(), "Closing the ledger leaves guild chat open")
+Mock.Click(BM.Launcher); Mock.Click(host.CloseButton)
+check(BM.Window:IsVisible() and not host:IsShown(), "Closing the native guild panel leaves the ledger open")
 local frameCount = #Mock.objects
-Mock.Fire("ADDON_LOADED", "Blizzard_Communities")
-check(#Mock.objects == frameCount, "Attaching twice does not duplicate tabs or frames")
-BM.Close()
-check(chatBar:GetFrameStrata() == "HIGH", "Explicit ledger close restores the scrollbar")
-Mock.combat = true
-BM.Open()
-check(BM.PendingOpen and not host:IsShown(), "Opening in combat is deferred without touching the native panel")
-check(chatBar:GetFrameStrata() == "HIGH", "Deferred open leaves the native scrollbar unchanged")
-Mock.combat = false; Mock.Fire("PLAYER_REGEN_ENABLED")
-check(BM.GuildActive and not BM.PendingOpen, "Deferred opening resumes after combat")
-BM.Close(); Mock.combat = true; BM.Open(); BM.Toggle()
-Mock.combat = false; Mock.Fire("PLAYER_REGEN_ENABLED")
-check(not host:IsShown(), "Toggling again cancels a deferred opening")
-BM.Open()
-Mock.benefits, Mock.preferred = true, true; host:UpdateCommunitiesTabs()
-local _, relative = BM.GuildTab:GetPoint()
-check(relative == host.GuildPreferredPlaySettingsTab, "Bear tab follows the last visible native tab")
-Mock.benefits, Mock.preferred = false, false; host:UpdateCommunitiesTabs()
+BM.Open(); Mock.Fire("ADDON_LOADED", "Blizzard_Communities")
+check(#Mock.objects == frameCount and #UISpecialFrames == 1, "Repeated opening and native loads reuse the same window")
+BM.Close(); Mock.combat = true; BM.Open()
+check(BM.Window:IsShown() and not host:IsShown(), "Standalone opens in combat without protected guild UI calls")
+Mock.combat = false
 -- A completely empty roster must render all pages without stale details.
 local realMembers = BM.Members
 BM.Members = {}
@@ -199,6 +175,6 @@ end
 BM.Members = realMembers
 for _, tab in ipairs({ "pvp", "quests", "gold", "gear" }) do
     BM.ShowTab(tab)
-    Mock.Snapshot(CommunitiesFrame, "tests/" .. tab .. ".json")
+    Mock.Snapshot(BM.Window, "tests/" .. tab .. ".json")
 end
 print(checks .. " checks passed. UI snapshots generated with the mock runtime (not in-game captures).")

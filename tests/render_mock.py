@@ -15,7 +15,7 @@ def color(v, default=(210, 215, 225, 255)):
 
 for tab in ('pvp', 'quests', 'gold', 'gear', 'settings', 'pvp-party', 'quests-party', 'gold-party', 'gear-party', 'dungeons'):
     items = json.loads((ROOT / (tab + '.json')).read_text())
-    canvas = Image.new('RGBA', (850, 426), (14, 17, 21, 255))
+    canvas = Image.new('RGBA', (round(items[0]['w']), round(items[0]['h'])), (14, 17, 21, 255))
     overflow = []
     for o in items:
         x, y, w, h = [round(o[k]) for k in ('x', 'y', 'w', 'h')]

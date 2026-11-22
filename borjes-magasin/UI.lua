@@ -6,7 +6,8 @@ local C = {
     text = { .91, .92, .94 }, muted = { .58, .64, .71 },
     green = { .45, .80, .65 }, red = { .91, .48, .43 },
 }
-local W, H = 800, 363
+local W, H = 1008, 568
+local PAGE_W, PAGE_H = 976, 416
 local window
 local quality = { [1] = C.text, [2] = { .40, .82, .39 }, [3] = { .36, .65, 1 }, [4] = { .74, .48, .95 } }
 local classCoords = {
@@ -102,8 +103,8 @@ local function rowsFor(page, list, factory, fill, rowHeight)
 end
 local function createPVP(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints(); p.rows = {}
-    p.total = stat(p, 0, 194, "QUALIFYING KILLS")
-    p.ganks = stat(p, 202, 194, "GRAY-PLAYER GANKS", C.red)
+    p.total = stat(p, 0, 246, "QUALIFYING KILLS")
+    p.ganks = stat(p, 256, 246, "GRAY-PLAYER GANKS", C.red)
     for _, card in ipairs({ p.total, p.ganks }) do
         card:EnableMouse(true)
         card:SetScript("OnEnter", function(self)
@@ -111,10 +112,10 @@ local function createPVP(parent)
         end)
         card:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
-    p.leader = stat(p, 404, 188, "TOP OF THE BOARD", C.green)
-    p.week = button(p, 600, 0, 88, 42, "Last 7 days", function() BM.State.period = "week"; BM.Refresh() end)
-    p.all = button(p, 696, 0, 88, 42, "All time", function() BM.State.period = "all"; BM.Refresh() end)
-    local panel = surface(p, 0, 50, 502, 228)
+    p.leader = stat(p, 512, 252, "TOP OF THE BOARD", C.green)
+    p.week = button(p, 774, 0, 110, 42, "Last 7 days", function() BM.State.period = "week"; BM.Refresh() end)
+    p.all = button(p, 894, 0, 82, 42, "All time", function() BM.State.period = "all"; BM.Refresh() end)
+    local panel = surface(p, 0, 54, 594, 362)
     label(panel, 4, 0, 24, 26, "#", 10, C.muted, "CENTER")
     local function sort(key)
         if BM.State.pvpSort == key then BM.State.ascending = not BM.State.ascending
@@ -122,23 +123,23 @@ local function createPVP(parent)
         BM.Refresh()
     end
     p.headers = {
-        name = button(panel, 32, 3, 244, 22, "Member", function() sort("name") end),
-        kills = button(panel, 282, 3, 92, 22, "Qualifying", function() sort("kills") end),
-        ganks = button(panel, 380, 3, 92, 22, "Ganks", function() sort("ganks") end),
+        name = button(panel, 32, 4, 294, 26, "Member", function() sort("name") end),
+        kills = button(panel, 336, 4, 108, 26, "Qualifying", function() sort("kills") end),
+        ganks = button(panel, 454, 4, 108, 26, "Ganks", function() sort("ganks") end),
     }
-    p.scroll = scroll(panel, 4, 30, 494, 192)
-    p.empty = label(panel, 8, 95, 486, 30, "No members match these filters.", 12, C.muted, "CENTER")
-    local d = surface(p, 510, 50, 274, 228); p.details = d
-    p.detailName = label(d, 10, 5, 254, 20, "", 15)
-    p.detailSub = label(d, 10, 26, 254, 14, "", 10, C.muted)
+    p.scroll = scroll(panel, 4, 36, 586, 320)
+    p.empty = label(panel, 8, 150, 578, 36, "No members match these filters.", 12, C.muted, "CENTER")
+    local d = surface(p, 606, 54, 370, 362); p.details = d
+    p.detailName = label(d, 14, 10, 342, 24, "", 15)
+    p.detailSub = label(d, 14, 38, 342, 20, "", 10, C.muted)
     p.encounters = {}
-    for i = 1, 4 do
-        local y = 48 + (i - 1) * 36
-        p.encounters[i] = { name = label(d, 10, y, 254, 16, "", 11),
-            sub = label(d, 10, y + 16, 180, 13, "", 9, C.muted),
-            kind = label(d, 190, y + 16, 74, 13, "", 9, C.green, "RIGHT") }
+    for i = 1, 6 do
+        local y = 70 + (i - 1) * 40
+        p.encounters[i] = { name = label(d, 14, y, 342, 19, "", 13),
+            sub = label(d, 14, y + 19, 235, 16, "", 11, C.muted),
+            kind = label(d, 251, y + 19, 105, 16, "", 11, C.green, "RIGHT") }
     end
-    button(d, 10, 197, 254, 24, "View gear snapshot", function() BM.ShowTab("gear") end)
+    button(d, 14, 320, 342, 30, "View gear snapshot", function() BM.ShowTab("gear") end)
     function p:Refresh()
         local ranking = members("", "kills", BM.State.period)
         local total = BM.Totals(BM.State.period, ranking)
@@ -151,10 +152,10 @@ local function createPVP(parent)
         rowsFor(self, members(BM.State.query, BM.State.pvpSort, BM.State.period, BM.State.ascending), function(par, y, width)
             local row = button(par, 0, y, width, 36, "", function(r) selectMember(r.member.id) end)
             row.rank = label(row, 0, 0, 24, 36, "", 12, C.gold, "CENTER")
-            row.name = label(row, 32, 2, 238, 17, "", 12)
-            row.sub = label(row, 32, 20, 238, 13, "", 9, C.muted)
-            row.kills = label(row, 278, 0, 92, 36, "", 15, C.text, "CENTER")
-            row.ganks = label(row, 376, 0, 92, 36, "", 15, C.red, "CENTER")
+            row.name = label(row, 32, 2, 292, 17, "", 12)
+            row.sub = label(row, 32, 20, 292, 14, "", 10, C.muted)
+            row.kills = label(row, 332, 0, 108, 36, "", 15, C.text, "CENTER")
+            row.ganks = label(row, 450, 0, 108, 36, "", 15, C.red, "CENTER")
             return row
         end, function(row, m)
             fillMember(row, m); row.rank:SetText(m.hasSnapshot and ranks[m.id] or "--")
@@ -176,46 +177,46 @@ local function createPVP(parent)
 end
 local function createQuests(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints(); p.rows = {}; p.dungeonButtons = {}
-    local side = surface(p, 0, 0, 160, 278)
-    label(side, 8, 5, 144, 18, "DUNGEON QUESTS", 10, C.gold)
-    p.dungeonScroll = scroll(side, 4, 28, 152, 244)
+    local side = surface(p, 0, 0, 204, PAGE_H)
+    label(side, 10, 7, 184, 20, "DUNGEON QUESTS", 10, C.gold)
+    p.dungeonScroll = scroll(side, 6, 34, 192, 374)
     for i, d in ipairs(BM.Dungeons) do
         local id = d.id
-        local b = button(p.dungeonScroll.content, 0, (i - 1) * 51, 126, 48, "", function()
+        local b = button(p.dungeonScroll.content, 0, (i - 1) * 51, p.dungeonScroll.contentWidth, 48, "", function()
             BM.State.dungeon, BM.State.quest = id, 1; BM.Refresh()
         end)
-        local title = label(b, 5, 1, 116, 31, d.name, 10); title:SetWordWrap(true)
-        label(b, 5, 32, 116, 14, d.range, 9, C.muted)
+        local title = label(b, 7, 1, 152, 31, d.name, 12); title:SetWordWrap(true)
+        label(b, 7, 32, 152, 14, d.range, 10, C.muted)
         b:SetScript("OnEnter", function(self) tooltip(self, d.name, { d.range, #d.quests .. " quests" }) end)
         b.listOffset = (i - 1) * 51
         p.dungeonButtons[id] = b
     end
     p.dungeonScroll.content:SetHeight(#BM.Dungeons * 51)
-    local panel = surface(p, 168, 0, 616, 278)
-    p.title = label(panel, 10, 3, 596, 22, "", 13)
-    p.pageText = label(panel, 10, 28, 498, 20, "", 10, C.muted, "RIGHT")
+    local panel = surface(p, 216, 0, 760, PAGE_H)
+    p.title = label(panel, 12, 8, 730, 26, "", 16)
+    p.pageText = label(panel, 12, 40, 620, 24, "", 10, C.muted, "RIGHT")
     local function changePage(delta)
         local dungeon = BM.GetDungeon(BM.State.dungeon)
         local page = math.floor(((BM.State.quest or 1) - 1) / 4) + delta
         if page >= 0 and page * 4 < #dungeon.quests then BM.State.quest = page * 4 + 1; BM.Refresh() end
     end
-    p.previous = button(panel, 516, 28, 40, 20, "<", function() changePage(-1) end)
-    p.next = button(panel, 562, 28, 40, 20, ">", function() changePage(1) end)
-    label(panel, 8, 52, 174, 22, "MEMBER", 9, C.muted)
+    p.previous = button(panel, 642, 38, 48, 26, "<", function() changePage(-1) end)
+    p.next = button(panel, 698, 38, 48, 26, ">", function() changePage(1) end)
+    label(panel, 12, 72, 205, 31, "MEMBER", 9, C.muted)
     p.questHeaders = {}
     for i = 1, 4 do
-        local h = button(panel, 196 + (i - 1) * 94, 52, 90, 26, "", function() end)
-        h.label:SetFont(STANDARD_TEXT_FONT, 9, ""); h.label:SetWordWrap(true)
+        local h = button(panel, 228 + (i - 1) * 124, 70, 120, 32, "", function() end)
+        h.label:SetFont(STANDARD_TEXT_FONT, 11, ""); h.label:SetWordWrap(true)
         h:SetScript("OnEnter", function(self) if self.quest then tooltip(self, self.quest.name, { "Quest #" .. self.quest.id }) end end)
         p.questHeaders[i] = h
     end
-    p.scroll = scroll(panel, 8, 80, 600, 102)
-    p.empty = label(panel, 10, 108, 596, 30, "No members match these filters.", 12, C.muted, "CENTER")
-    local d = surface(panel, 6, 190, 604, 82, C.bg); p.details = d
-    p.detailTitle = label(d, 8, 3, 588, 20, "", 12, C.gold)
-    p.detailStatus = label(d, 8, 23, 588, 16, "", 11)
-    p.detailObjective = label(d, 8, 42, 588, 16, "", 10, C.muted)
-    p.detailPrerequisite = label(d, 8, 61, 588, 16, "", 10, C.muted)
+    p.scroll = scroll(panel, 8, 108, 744, 192)
+    p.empty = label(panel, 10, 164, 734, 36, "No members match these filters.", 12, C.muted, "CENTER")
+    local d = surface(panel, 8, 312, 744, 96, C.bg); p.details = d
+    p.detailTitle = label(d, 10, 4, 722, 24, "", 14, C.gold)
+    p.detailStatus = label(d, 10, 29, 722, 18, "", 12)
+    p.detailObjective = label(d, 10, 50, 722, 19, "", 11, C.muted)
+    p.detailPrerequisite = label(d, 10, 72, 722, 18, "", 11, C.muted)
     function p:Refresh()
         local dungeon = BM.GetDungeon(BM.State.dungeon)
         BM.State.dungeon = dungeon.id
@@ -237,11 +238,11 @@ local function createQuests(parent)
             header.label:SetText(quest and quest.short or ""); header:SetShown(quest ~= nil)
         end
         rowsFor(self, members(BM.State.query, "name", "week", true), function(par, y, width)
-            local row = button(par, 0, y, width, 24, "", function(r) selectMember(r.member.id) end)
-            row.name = label(row, 5, 0, 177, 24, "", 10)
+            local row = button(par, 0, y, width, 30, "", function(r) selectMember(r.member.id) end)
+            row.name = label(row, 5, 0, 208, 30, "", 12)
             row.cells = {}
             for q = 1, 4 do
-                local cell = button(row, 188 + (q - 1) * 94, 1, 90, 22, "", function(self)
+                local cell = button(row, 220 + (q - 1) * 124, 1, 120, 28, "", function(self)
                     BM.State.member, BM.State.quest = row.member.id, self.questIndex; BM.Refresh()
                 end)
                 cell:SetScript("OnEnter", function(self)
@@ -264,7 +265,7 @@ local function createQuests(parent)
                     cell:SetBackdropColor(unpack(m.id == BM.State.member and index == BM.State.quest and C.selected or C.row))
                 end
             end
-        end, 26)
+        end, 32)
         local m, q = BM.GetMember(BM.State.member), BM.State.quest
         if not m then return end
         local quest, state = dungeon.quests[q], m.quests[dungeon.id][q]
@@ -281,29 +282,29 @@ local function createQuests(parent)
 end
 local function createGold(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints(); p.rows = {}
-    p.total = stat(p, 0, 256, "KNOWN GUILD BALANCES")
-    p.average = stat(p, 264, 256, "AVERAGE KNOWN BALANCE", C.text)
-    p.richest = stat(p, 528, 256, "LARGEST BALANCE", C.green)
-    local panel = surface(p, 0, 50, 502, 228)
-    label(panel, 12, 3, 228, 22, "MEMBER", 10, C.muted)
-    label(panel, 246, 3, 116, 22, "BALANCE", 10, C.gold, "RIGHT")
-    label(panel, 370, 3, 100, 22, "UPDATED", 10, C.muted, "RIGHT")
-    p.scroll = scroll(panel, 4, 30, 494, 192)
-    p.empty = label(panel, 8, 95, 486, 30, "No members match these filters.", 12, C.muted, "CENTER")
-    local d = surface(p, 510, 50, 274, 228); p.details = d
-    p.name = label(d, 10, 4, 254, 22, "", 15)
-    p.balance = label(d, 10, 28, 254, 24, "", 20, C.gold)
-    p.updated = label(d, 10, 54, 254, 16, "", 10, C.muted)
-    label(d, 10, 75, 254, 15, "DAILY BALANCE OBSERVATIONS (UTC)", 9, C.muted)
+    p.total = stat(p, 0, 316, "KNOWN GUILD BALANCES")
+    p.average = stat(p, 328, 320, "AVERAGE KNOWN BALANCE", C.text)
+    p.richest = stat(p, 660, 316, "LARGEST BALANCE", C.green)
+    local panel = surface(p, 0, 54, 594, 362)
+    label(panel, 12, 4, 258, 26, "MEMBER", 10, C.muted)
+    label(panel, 276, 4, 142, 26, "BALANCE", 10, C.gold, "RIGHT")
+    label(panel, 426, 4, 130, 26, "UPDATED", 10, C.muted, "RIGHT")
+    p.scroll = scroll(panel, 4, 36, 586, 320)
+    p.empty = label(panel, 8, 156, 578, 36, "No members match these filters.", 12, C.muted, "CENTER")
+    local d = surface(p, 606, 54, 370, 362); p.details = d
+    p.name = label(d, 16, 12, 338, 28, "", 15)
+    p.balance = label(d, 16, 48, 338, 32, "", 20, C.gold)
+    p.updated = label(d, 16, 86, 338, 20, "", 10, C.muted)
+    label(d, 16, 126, 338, 20, "DAILY BALANCE OBSERVATIONS (UTC)", 9, C.muted)
     p.bars = {}
     for i = 1, 7 do
-        local y = 96 + (i - 1) * 18
+        local y = 165 + (i - 1) * 26
         local bar = CreateFrame("StatusBar", nil, d)
-        bar:SetPoint("TOPLEFT", 50, -y); bar:SetSize(153, 10)
+        bar:SetPoint("TOPLEFT", 72, -y); bar:SetSize(168, 12)
         bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         bar:SetStatusBarColor(unpack(C.gold)); bar:SetMinMaxValues(0, 1)
-        label(d, 10, y - 3, 36, 16, i == 7 and "Today" or (7 - i) .. "d ago", 9, C.muted)
-        p.bars[i] = { bar = bar, value = label(d, 207, y - 3, 57, 16, "", 9, C.text, "RIGHT") }
+        label(d, 16, y - 3, 48, 18, i == 7 and "Today" or (7 - i) .. "d ago", 9, C.muted)
+        p.bars[i] = { bar = bar, value = label(d, 248, y - 3, 106, 18, "", 11, C.text, "RIGHT") }
     end
     function p:Refresh()
         local roster = members("", "gold")
@@ -314,9 +315,9 @@ local function createGold(parent)
         self.richest.value:SetText(richest and richest.gold and (richest.name:match("^([^%-]+)") .. " / " .. BM.Money(richest.gold, true)) or "No snapshots")
         rowsFor(self, members(BM.State.query, "gold"), function(par, y, width)
             local row = memberRow(par, y, width, 36)
-            row.name:SetWidth(228); row.sub:SetWidth(228)
-            row.money = label(row, 242, 0, 116, 36, "", 12, C.gold, "RIGHT")
-            row.age = label(row, 366, 0, 100, 36, "", 10, C.muted, "RIGHT")
+            row.name:SetWidth(258); row.sub:SetWidth(258)
+            row.money = label(row, 272, 0, 142, 36, "", 12, C.gold, "RIGHT")
+            row.age = label(row, 422, 0, 130, 36, "", 10, C.muted, "RIGHT")
             return row
         end, function(row, m)
             fillMember(row, m); row.sub:SetText("Lv " .. m.level .. " " .. m.className)
@@ -333,9 +334,9 @@ local function createGold(parent)
 end
 local function gearSlot(parent, x, y, w, h)
     local b = button(parent, x, y, w, h, "", function() end)
-    b.icon = icon(b, 3, (h - 20) / 2, 20)
-    b.slot = label(b, 28, 0, w - 32, 10, "", 8, C.muted)
-    b.name = label(b, 28, 10, w - 32, h - 10, "", 10)
+    b.icon = icon(b, 5, (h - 26) / 2, 26)
+    b.slot = label(b, 38, 1, w - 45, 13, "", 10, C.muted)
+    b.name = label(b, 38, 14, w - 45, h - 15, "", 12)
     b:SetScript("OnEnter", function(self)
         local item = self.item; if not item then return end
         self:SetBackdropBorderColor(unpack(C.gold))
@@ -351,27 +352,27 @@ local function gearSlot(parent, x, y, w, h)
 end
 local function createGear(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints(); p.rows = {}; p.slots = {}
-    local side = surface(p, 0, 0, 174, 278)
-    p.scroll = scroll(side, 4, 4, 166, 270)
-    p.empty = label(side, 5, 98, 164, 40, "No matching members.", 11, C.muted, "CENTER")
-    local panel = surface(p, 182, 0, 602, 278); p.details = panel
-    p.name = label(panel, 8, 2, 340, 25, "", 16)
-    p.age = label(panel, 356, 2, 238, 25, "", 10, C.muted, "RIGHT")
+    local side = surface(p, 0, 0, 204, PAGE_H)
+    p.scroll = scroll(side, 6, 8, 192, 400)
+    p.empty = label(side, 6, 176, 190, 40, "No matching members.", 11, C.muted, "CENTER")
+    local panel = surface(p, 216, 0, 760, PAGE_H); p.details = panel
+    p.name = label(panel, 12, 8, 390, 30, "", 16)
+    p.age = label(panel, 426, 8, 322, 30, "", 10, C.muted, "RIGHT")
     for i = 1, 16 do
-        p.slots[i] = gearSlot(panel, i <= 8 and 5 or 391, 31 + ((i - 1) % 8) * 26, 206, 24)
+        p.slots[i] = gearSlot(panel, i <= 8 and 10 or 502, 50 + ((i - 1) % 8) * 39, 248, 35)
     end
-    for i = 17, 19 do p.slots[i] = gearSlot(panel, 5 + (i - 17) * 199, 244, 194, 29) end
-    p.portrait = icon(panel, 277, 57, 48)
-    p.level = label(panel, 215, 122, 172, 22, "", 13, C.text, "CENTER")
-    p.spec = label(panel, 215, 147, 172, 18, "", 11, C.muted, "CENTER")
-    p.zone = label(panel, 215, 172, 172, 18, "", 10, C.muted, "CENTER")
+    for i = 17, 19 do p.slots[i] = gearSlot(panel, 10 + (i - 17) * 248, 370, 244, 36) end
+    p.portrait = icon(panel, 344, 98, 72)
+    p.level = label(panel, 262, 186, 236, 26, "", 13, C.text, "CENTER")
+    p.spec = label(panel, 262, 218, 236, 20, "", 11, C.muted, "CENTER")
+    p.zone = label(panel, 262, 246, 236, 20, "", 10, C.muted, "CENTER")
     p.xpFrame = CreateFrame("Frame", nil, panel)
-    p.xpFrame:SetPoint("TOPLEFT", 215, -194); p.xpFrame:SetSize(172, 44)
-    p.xpTitle = label(p.xpFrame, 0, 0, 172, 13, "", 10, C.gold, "CENTER")
-    p.xpBar = surface(p.xpFrame, 0, 16, 172, 9, C.row, "StatusBar")
+    p.xpFrame:SetPoint("TOPLEFT", 280, -287); p.xpFrame:SetSize(200, 56)
+    p.xpTitle = label(p.xpFrame, 0, 0, 200, 16, "", 10, C.gold, "CENTER")
+    p.xpBar = surface(p.xpFrame, 0, 20, 200, 12, C.row, "StatusBar")
     p.xpBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     p.xpBar:SetStatusBarColor(.48, .38, .78); p.xpBar:SetMinMaxValues(0, 1)
-    p.xpText = label(p.xpFrame, 0, 28, 172, 13, "", 10, C.text, "CENTER")
+    p.xpText = label(p.xpFrame, 0, 37, 200, 16, "", 10, C.text, "CENTER")
     p.xpFrame:EnableMouse(true)
     p.xpFrame:SetScript("OnEnter", function(self)
         local m = self.member; if not m then return end
@@ -425,37 +426,105 @@ local function recipeName(id)
     if name ~= "" then return name end
 end
 
+local function compareRecipeLabels(left, right)
+    if strcmputf8i then return strcmputf8i(left, right) end
+    left, right = left:lower(), right:lower()
+    if left == right then return 0 end
+    return left < right and -1 or 1
+end
+
+-- Build paths only for categories present in the selected character's book.
+-- Native category order is uiOrder then localized name, with subcategories
+-- before any recipes attached directly to their parent.
+local function recipeGroups(skill, query)
+    local definitions = skill and skill.categories or {}
+    local root = { children = {}, items = {}, count = 0 }
+    local nodes, visiting = {}, {}
+    local function groupFor(id)
+        if nodes[id] then return nodes[id] end
+        local def = definitions[id]
+        if not def or visiting[id] then return end
+        visiting[id] = true
+        local parent = groupFor(def.parentID) or root
+        visiting[id] = nil
+        local node = { id = id, name = def.name, order = def.order or 0, parent = parent,
+            heading = true, count = 0, children = {}, items = {},
+            matches = parent.matches or (query ~= "" and def.name:lower():find(query, 1, true) ~= nil) }
+        parent.children[#parent.children + 1] = node
+        nodes[id] = node
+        return node
+    end
+    local uncategorized = { id = 0, name = next(definitions) and "Uncategorized recipes" or "Recipes without category data",
+        other = true, heading = true, count = 0, parent = root, children = {}, items = {} }
+    uncategorized.matches = query ~= "" and uncategorized.name:lower():find(query, 1, true) ~= nil
+    root.children[1] = uncategorized
+    return root, function(id) return groupFor(id) or uncategorized end
+end
+
+local function sortRecipeGroups(node)
+    table.sort(node.children, function(a, b)
+        if a.other ~= b.other then return b.other == true end
+        if a.order ~= b.order then return a.order < b.order end
+        local names = compareRecipeLabels(a.name, b.name)
+        if names ~= 0 then return names < 0 end
+        return a.id < b.id
+    end)
+    for _, child in ipairs(node.children) do sortRecipeGroups(child) end
+    table.sort(node.items, function(a, b)
+        local names = compareRecipeLabels(a.name, b.name)
+        if names ~= 0 then return names < 0 end
+        return a.id < b.id
+    end)
+end
+
 local function createProfessions(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints()
     p.rows, p.skills, p.recipeRows = {}, {}, {}
+    p.collapsed = {}
     local names, requested = {}, {}
-    local side = surface(p, 0, 0, 192, 278)
-    label(side, 8, 4, 176, 18, "MEMBERS", 10, C.gold)
-    p.scroll = scroll(side, 4, 26, 184, 246)
-    p.empty = label(side, 6, 108, 180, 36, "No matching members.", 11, C.muted, "CENTER")
-    p.details = surface(p, 200, 0, 584, 278)
-    p.memberName = label(p.details, 10, 2, 564, 25, "", 15)
-    local skills = surface(p.details, 6, 30, 175, 242, C.bg)
-    label(skills, 8, 3, 158, 18, "PROFESSIONS", 10, C.gold)
-    p.skillScroll = scroll(skills, 4, 25, 167, 211)
-    local recipes = surface(p.details, 187, 30, 391, 242, C.bg)
-    p.recipeTitle = label(recipes, 8, 3, 263, 21, "Learned recipes", 12, C.gold)
-    p.count = label(recipes, 272, 3, 110, 21, "", 10, C.muted, "RIGHT")
-    local box = surface(recipes, 8, 28, 374, 24, C.row)
+    local w, h = parent:GetWidth(), parent:GetHeight()
+    local sideW, skillW = 214, 184
+    local detailW = w - sideW - 8
+    local recipeW = detailW - skillW - 18
+    local side = surface(p, 0, 0, sideW, h)
+    label(side, 8, 5, sideW-16, 19, "MEMBERS", 11, C.gold)
+    p.scroll = scroll(side, 4, 29, sideW-8, h-35)
+    p.empty = label(side, 6, h/2-20, sideW-12, 40, "No matching members.", 12, C.muted, "CENTER")
+    p.details = surface(p, sideW+8, 0, detailW, h)
+    p.memberName = label(p.details, 10, 2, detailW-160, 28, "", 16)
+    p.dataAge = label(p.details, detailW-158, 2, 148, 28, "", 10, C.muted, "RIGHT")
+    local skills = surface(p.details, 6, 33, skillW, h-39, C.bg)
+    label(skills, 8, 4, skillW-16, 20, "PROFESSIONS", 11, C.gold)
+    p.skillScroll = scroll(skills, 4, 28, skillW-8, h-73)
+    local recipes = surface(p.details, skillW+12, 33, recipeW, h-39, C.bg)
+    p.recipeTitle = label(recipes, 8, 4, recipeW-140, 23, "Learned recipes", 14, C.gold)
+    p.count = label(recipes, recipeW-128, 4, 119, 23, "", 11, C.muted, "RIGHT")
+    local box = surface(recipes, 8, 32, recipeW-16, 27, C.row)
     local search = CreateFrame("EditBox", nil, box)
-    search:SetPoint("LEFT", 5, 0); search:SetSize(332, 22); search:SetFontObject("GameFontHighlight")
+    search:SetPoint("LEFT", 7, 0); search:SetSize(recipeW-60, 25); search:SetFontObject("GameFontHighlight")
     search:SetAutoFocus(false); search:SetMaxLetters(80)
-    local hint = label(box, 5, 0, 330, 24, "Search learned recipes", 11, C.muted)
-    button(box, 348, 2, 22, 20, "x", function() search:SetText(""); search:ClearFocus() end)
+    local hint = label(box, 7, 0, recipeW-60, 27, "Filter recipes or categories", 12, C.muted)
+    button(box, recipeW-43, 2, 24, 23, "x", function() search:SetText(""); search:ClearFocus() end)
     p.recipeSearch = search
-    p.recipeScroll = scroll(recipes, 6, 58, 379, 179)
-    p.notice = label(recipes, 12, 68, 344, 110, "", 11, C.muted, "CENTER")
+    p.recipeScroll = scroll(recipes, 6, 66, recipeW-12, h-111)
+    p.notice = label(recipes, 12, 74, recipeW-32, 110, "", 12, C.muted, "CENTER")
     p.notice:SetWordWrap(true)
-    local rowHeight = 23
+    local rowHeight = 25
     for i = 1, math.ceil(p.recipeScroll.viewportHeight / rowHeight) + 1 do
-        local row = button(p.recipeScroll.content, 0, 0, p.recipeScroll.contentWidth, rowHeight - 1, "", function() end)
+        local row = button(p.recipeScroll.content, 0, 0, p.recipeScroll.contentWidth, rowHeight - 1, "", function(self)
+            if self.heading and p.lastQuery == "" then
+                local id = self.heading.id
+                p.collapsed[id] = not p.collapsed[id]
+                p:LayoutRecipes(false)
+            end
+        end)
         row.label:SetJustifyH("LEFT")
+        row.count = label(row, p.recipeScroll.contentWidth-54, 0, 45, rowHeight-1, "", 10, C.muted, "RIGHT")
         row:SetScript("OnEnter", function(self)
+            if self.heading then
+                tooltip(self, self.heading.name, { self.heading.count .. " learned recipes" })
+                return
+            end
             if not self.recipe then return end
             if names[self.recipe.id] and GameTooltip.SetSpellByID then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetSpellByID(self.recipe.id); GameTooltip:Show()
@@ -467,15 +536,50 @@ local function createProfessions(parent)
         local first = math.floor(self.recipeScroll:GetVerticalScroll() / rowHeight) + 1
         for i, row in ipairs(self.recipeRows) do
             local index = first + i - 1
-            local recipe = self.results and self.results[index]
-            row.recipe = recipe; row:SetShown(recipe ~= nil)
-            if recipe then
+            local entry = self.displayRows and self.displayRows[index]
+            row.heading = entry and entry.heading and entry or nil
+            row.recipe = entry and not entry.heading and entry or nil
+            row:SetShown(entry ~= nil)
+            if entry then
                 row:SetPoint("TOPLEFT", 0, -(index - 1) * rowHeight)
-                row.label:SetText(recipe.name)
+                local inset = 6 + math.min(entry.depth or 0, 8) * 12
+                row.label:SetPoint("TOPLEFT", inset, 0)
+                row.label:SetWidth(self.recipeScroll.contentWidth - inset - (entry.heading and 60 or 6))
+                row.label:SetTextColor(unpack(entry.heading and C.gold or C.text))
+                row:SetBackdropColor(unpack(entry.heading and C.panel or C.row))
+                row.count:SetShown(entry.heading == true)
+                local prefix = ""
+                if entry.heading then
+                    row.count:SetText(tostring(entry.count))
+                    if self.lastQuery == "" then prefix = self.collapsed[entry.id] and "+  " or "−  " end
+                end
+                row.label:SetText(prefix .. entry.name)
             end
         end
     end
     p.recipeScroll:HookScript("OnVerticalScroll", function() p:DrawRecipes() end)
+    function p:LayoutRecipes(reset)
+        self.displayRows, self.results = {}, {}
+        local function append(node, depth, expanded)
+            for _, child in ipairs(node.children) do
+                if child.count > 0 then
+                    child.depth = depth
+                    if expanded then self.displayRows[#self.displayRows + 1] = child end
+                    append(child, depth + 1, expanded and (self.lastQuery ~= "" or not self.collapsed[child.id]))
+                end
+            end
+            for _, recipe in ipairs(node.items) do
+                recipe.depth = depth
+                self.results[#self.results + 1] = recipe
+                if expanded then self.displayRows[#self.displayRows + 1] = recipe end
+            end
+        end
+        append(self.tree, 0, true)
+        local height = math.max(self.recipeScroll.viewportHeight, #self.displayRows * rowHeight)
+        self.recipeScroll.content:SetHeight(height)
+        self.recipeScroll:SetVerticalScroll(reset and 0 or math.min(self.recipeScroll:GetVerticalScroll(), height - self.recipeScroll.viewportHeight))
+        self:DrawRecipes()
+    end
     local function deferRecipes()
         if p.refreshPending then return end
         p.refreshPending = true
@@ -488,8 +592,10 @@ local function createProfessions(parent)
         local m, skill = self.member, self.skill
         local book = skill and skill.recipes
         local query = (search:GetText() or ""):lower():match("^%s*(.-)%s*$")
-        if book and not reset and self.completedBook == book and self.lastQuery == query then return end
-        self.results, self.visibleIDs = {}, {}
+        if book and not reset and self.completedBook == book and self.lastQuery == query
+                and self.lastCategories == skill.categories and self.lastMapping == skill.recipeCategories then return end
+        self.visibleIDs = {}
+        local tree, groupFor = recipeGroups(skill, query)
         local now, requests, complete = GetTime(), 0, true
         for _, id in ipairs(book or {}) do
             self.visibleIDs[id] = true
@@ -506,15 +612,28 @@ local function createProfessions(parent)
             end
             local name = names[id] or ("Recipe #" .. id)
             if not names[id] then complete = false end
-            if query == "" or name:lower():find(query, 1, true) or tostring(id) == query then
-                self.results[#self.results + 1] = { id = id, name = name }
+            local group = groupFor(skill.recipeCategories and skill.recipeCategories[id])
+            if query == "" or group.matches or name:lower():find(query, 1, true) or tostring(id) == query then
+                group.items[#group.items + 1] = { id = id, name = name }
+                while group do group.count = group.count + 1; group = group.parent end
             end
         end
         self.completedBook, self.lastQuery = complete and book or nil, query
-        table.sort(self.results, function(a, b)
-            if a.name == b.name then return a.id < b.id end
-            return a.name < b.name
-        end)
+        self.lastCategories, self.lastMapping = skill and skill.categories, skill and skill.recipeCategories
+        -- The native unfiltered book omits root headers that contain only other
+        -- categories. Search keeps the full path to a result.
+        if query == "" then
+            local visible = {}
+            for _, node in ipairs(tree.children) do
+                if #node.items == 0 then
+                    for _, child in ipairs(node.children) do visible[#visible + 1] = child end
+                else visible[#visible + 1] = node end
+            end
+            tree.children = visible
+        end
+        self.tree = tree
+        sortRecipeGroups(tree)
+        self:LayoutRecipes(reset)
         local n = #self.results
         self.recipeTitle:SetText(skill and (skill.name .. " recipes") or "Learned recipes")
         self.count:SetText(book and (query ~= "" and (n .. " of " .. #book) or (#book .. " learned")) or "")
@@ -529,10 +648,6 @@ local function createProfessions(parent)
             else notice = "No matching recipes." end
             self.notice:SetText(notice)
         end
-        local height = math.max(self.recipeScroll.viewportHeight, n * rowHeight)
-        self.recipeScroll.content:SetHeight(height)
-        self.recipeScroll:SetVerticalScroll(reset and 0 or math.min(self.recipeScroll:GetVerticalScroll(), height - self.recipeScroll.viewportHeight))
-        self:DrawRecipes()
     end
     search:SetScript("OnTextChanged", function(self)
         hint:SetShown(self:GetText() == ""); p:RefreshRecipes(true)
@@ -560,6 +675,7 @@ local function createProfessions(parent)
         self.member, self.memberID = m, m and m.id
         self.memberName:SetText(m and m.name or "")
         self.memberName:SetTextColor(unpack(m and BM.ClassColors[m.class] or C.muted))
+        self.dataAge:SetText(m and m.professionsAt and ("Shared " .. BM.Age(m.professionsAt)) or "")
         self.skill = profs[1]
         for _, prof in ipairs(profs) do if prof.id == self.skillID then self.skill = prof; break end end
         self.skillID = self.skill and self.skill.id
@@ -582,26 +698,27 @@ local function createProfessions(parent)
         self.skillScroll.content:SetHeight(height)
         self.skillScroll:SetVerticalScroll(memberChanged and 0 or math.min(self.skillScroll:GetVerticalScroll(), height - self.skillScroll.viewportHeight))
         local changed = memberChanged or oldSkill ~= self.skillID
+        if changed then self.collapsed = {} end
         if changed and search:GetText() ~= "" then search:SetText("") else self:RefreshRecipes(changed) end
     end
     return p
 end
 local function createSettings(parent)
-    local p = surface(parent, 0, 0, 784, 278)
-    label(p, 16, 14, 740, 26, "Guild sync", 18, C.gold)
-    label(p, 16, 48, 740, 20, "Heartbeat: how often to share an updated snapshot while you play.", 12)
+    local p = surface(parent, 0, 0, PAGE_W, PAGE_H)
+    label(p, 22, 20, 900, 32, "Guild sync", 18, C.gold)
+    label(p, 22, 64, 900, 24, "Heartbeat: how often to share an updated snapshot while you play.", 12)
     p.heartbeatButtons = {}
     for i, minutes in ipairs({ 0, 5, 10, 15, 30 }) do
-        p.heartbeatButtons[minutes] = button(p, 16 + (i - 1) * 150, 82, 134, 32,
+        p.heartbeatButtons[minutes] = button(p, 22 + (i - 1) * 185, 110, 170, 38,
             minutes == 0 and "Off" or (minutes .. " minutes"), function()
                 BM.SetHeartbeatMinutes(minutes); BM.Refresh()
             end)
     end
-    p.summary = label(p, 16, 128, 740, 22, "", 12, C.green)
-    label(p, 16, 164, 740, 20, "Login, logout and Sync now still share your latest data when the heartbeat is off.", 11)
-    label(p, 16, 188, 740, 20, "Guildmates' login or manual sync requests can also receive your latest snapshot.", 11, C.muted)
-    label(p, 16, 212, 740, 20, "Pause sharing stops all sending and receiving. Your own tracking continues.", 11, C.muted)
-    label(p, 16, 244, 740, 18, "Logout delivery is best effort; a fast exit or disconnect can interrupt it.", 10, C.muted)
+    p.summary = label(p, 22, 170, 900, 26, "", 12, C.green)
+    label(p, 22, 228, 900, 26, "Login, logout and Sync now still share your latest data when the heartbeat is off.", 11)
+    label(p, 22, 264, 900, 26, "Guildmates' login or manual sync requests can also receive your latest snapshot.", 11, C.muted)
+    label(p, 22, 300, 900, 26, "Pause sharing stops all sending and receiving. Your own tracking continues.", 11, C.muted)
+    label(p, 22, 356, 900, 24, "Logout delivery is best effort; a fast exit or disconnect can interrupt it.", 10, C.muted)
     function p:Refresh()
         local minutes = BM.GetHeartbeatMinutes()
         for value, b in pairs(self.heartbeatButtons) do active(b, minutes == value) end
@@ -612,10 +729,18 @@ local function createSettings(parent)
 end
 function BM.ApplyScale()
     if not window then return end
-    -- Normal guild-frame size renders at 100%; honor another addon's resizing.
-    local host = window:GetParent()
-    local fit = math.min(1, (host:GetWidth() - 14) / W, (host:GetHeight() - 63) / H)
-    window:SetScale(math.max(.1, fit))
+    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+    if width <= 0 or height <= 0 then return end
+    local scale = math.min(1, math.max(.1, (width - 16) / W), math.max(.1, (height - 16) / H))
+    window:SetScale(scale)
+    local anchor = type(BM.DB.windowAnchor) == "table" and BM.DB.windowAnchor
+    local function offset(value, screen, size)
+        local limit = math.max(0, (screen / scale - size) / 2)
+        return math.max(-limit, math.min(limit, (tonumber(value) or 0) * screen / scale))
+    end
+    window:ClearAllPoints()
+    window:SetPoint("CENTER", UIParent, "CENTER", offset(anchor and anchor.x, width, W),
+        offset(anchor and anchor.y, height, H))
 end
 function BM.RefreshSyncStatus()
     if not window or not window.status or not window.sync or not window.sharing then return end
@@ -646,28 +771,45 @@ function BM.Refresh()
     window.footer:SetText((#visible > 0 and m.name or "No matches") .. " / " .. total.snapshots .. "/" .. #visible .. " snapshots")
 end
 function BM.ShowTab(tab) BM.State.tab = tab; BM.Refresh() end
-function BM.CreateGuildPanel(host)
+function BM.CreateWindow()
     if window then return window end
-    window = CreateFrame("Frame", "BorjesMagasinPanel", host, "BackdropTemplate")
+    window = CreateFrame("Frame", "BorjesMagasinPanel", UIParent, "BackdropTemplate")
     BM.Window = window
-    window:Hide(); window:SetSize(W, H); window:SetPoint("TOPLEFT", host, "TOPLEFT", 7, -60)
-    -- Above native content (including the chat edit box), below separate dialogs.
-    window:SetFrameLevel(host:GetFrameLevel() + 1500); window:EnableMouse(true)
-    window:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    window:SetBackdropColor(unpack(C.bg))
-    local heading = surface(window, 64, -36, 736, 36, C.bg)
-    heading:EnableMouse(true)
-    label(heading, 10, 3, 440, 30, "borjes-magasin", 18, C.gold)
-    window.status = label(heading, 440, 3, 284, 30, "", 10, C.gold, "RIGHT")
+    window:Hide(); window:SetSize(W, H)
+    window:EnableMouse(true); window:SetMovable(true); window:SetClampedToScreen(true)
+    window:SetFrameStrata("DIALOG"); window:SetToplevel(true)
+    window:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    window:SetBackdropColor(unpack(C.bg)); window:SetBackdropBorderColor(unpack(C.border))
+    table.insert(UISpecialFrames, "BorjesMagasinPanel")
+
+    local heading = surface(window, 1, 1, W - 2, 44)
+    heading:EnableMouse(true); heading:RegisterForDrag("LeftButton")
+    heading:SetScript("OnDragStart", function() window:StartMoving() end)
+    heading:SetScript("OnDragStop", function()
+        window:StopMovingOrSizing()
+        local x, y = window:GetCenter()
+        local px, py = UIParent:GetCenter()
+        if x and px then
+            local scale = window:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            BM.DB.windowAnchor = { x = (x * scale - px) / UIParent:GetWidth(), y = (y * scale - py) / UIParent:GetHeight() }
+        end
+        window:SetUserPlaced(false)
+        BM.ApplyScale()
+    end)
+    icon(heading, 14, 7, 30, "Interface\\AddOns\\borjes-magasin\\Textures\\MinimapIcon")
+    label(heading, 54, 0, 360, 44, "Börjes Magasin", 20, C.gold)
+    window.status = label(heading, 428, 0, 518, 44, "", 12, C.muted, "RIGHT")
+    window.close = button(heading, 960, 7, 32, 30, "×", BM.Close)
+    window.close:SetScript("OnEnter", function(self) tooltip(self, "Close", { "Escape" }) end)
     window.tabs, window.pages = {}, {}
-    local tabX = 8
-    for _, tab in ipairs({ { "pvp", "World PvP", 82 }, { "quests", "Dungeon Quests", 103 }, { "gold", "Gold", 44 },
-        { "gear", "Gear", 46 }, { "professions", "Professions", 88 }, { "settings", "Settings", 64 } }) do
+    local tabX = 16
+    for _, tab in ipairs({ { "pvp", "World PvP", 94 }, { "quests", "Dungeon Quests", 122 }, { "gold", "Gold", 57 },
+        { "gear", "Gear", 57 }, { "professions", "Professions", 102 }, { "settings", "Settings", 76 } }) do
         local id = tab[1]
-        window.tabs[id] = button(window, tabX, 7, tab[3], 28, tab[2], function() BM.ShowTab(id) end)
+        window.tabs[id] = button(window, tabX, 56, tab[3], 32, tab[2], function() BM.ShowTab(id) end)
         tabX = tabX + tab[3] + 6
     end
-    window.partyFilter = button(window, 471, 7, 102, 28, "Party only: Off", function()
+    window.partyFilter = button(window, 608, 56, 114, 32, "Party only: Off", function()
         BM.State.partyOnly = not BM.State.partyOnly; BM.DB.partyOnly = BM.State.partyOnly
         BM.UpdateParty()
         for _, page in pairs(window.pages) do if page.rows then page.scroll:SetVerticalScroll(0) end end
@@ -676,12 +818,12 @@ function BM.CreateGuildPanel(host)
     window.partyFilter:SetScript("OnEnter", function(self)
         tooltip(self, "Party only", { "Shows guild members in your current party (or raid subgroup).", "You are included." })
     end)
-    local searchBox = surface(window, 581, 7, 211, 28)
+    local searchBox = surface(window, 734, 56, 258, 32)
     window.searchBox = searchBox
     local search = CreateFrame("EditBox", nil, searchBox)
-    search:SetPoint("LEFT", 8, 0); search:SetSize(167, 26); search:SetFontObject("GameFontHighlight")
+    search:SetPoint("LEFT", 8, 0); search:SetSize(212, 30); search:SetFontObject("GameFontHighlight")
     search:SetAutoFocus(false); search:SetMaxLetters(60)
-    local placeholder = label(searchBox, 8, 0, 167, 28, "Search members or classes", 11, C.muted)
+    local placeholder = label(searchBox, 8, 0, 212, 32, "Search members or classes", 12, C.muted)
     search:SetScript("OnTextChanged", function(self)
         BM.State.query = self:GetText(); placeholder:SetShown(BM.State.query == "")
         if window.pages.pvp then
@@ -691,30 +833,34 @@ function BM.CreateGuildPanel(host)
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus(); BM.Close() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    button(searchBox, 182, 3, 24, 22, "x", function() search:SetText(""); search:ClearFocus() end)
+    button(searchBox, 228, 4, 25, 24, "x", function() search:SetText(""); search:ClearFocus() end)
     window.search = search
     local content = CreateFrame("Frame", nil, window)
-    content:SetPoint("TOPLEFT", 8, -43); content:SetSize(784, 278)
+    content:SetPoint("TOPLEFT", 16, -98); content:SetSize(PAGE_W, PAGE_H)
     window.pages.pvp = createPVP(content); window.pages.quests = createQuests(content)
     window.pages.gold = createGold(content); window.pages.gear = createGear(content)
     window.pages.professions = createProfessions(content); window.pages.settings = createSettings(content)
-    window.footer = label(window, 8, 331, 430, 24, "", 10, C.muted)
-    window.sync = button(window, 446, 331, 198, 24, "Sync now", function() BM.RequestSync(true); BM.Refresh() end)
+    window.footer = label(window, 16, 526, 510, 28, "", 12, C.muted)
+    window.sync = button(window, 624, 526, 210, 28, "Sync now", function() BM.RequestSync(true); BM.Refresh() end)
     window.sync:SetScript("OnEnter", function(self)
         tooltip(self, "Request guild snapshots", { "Uses hidden addon messages; other members need this addon.", "Only each character can publish their own snapshot.", "Offline members keep their last received snapshot.", "Requests may wait up to 30 seconds for the send cooldown.", "The header shows sending progress and received snapshots.", "No replies can mean no online guildmates are using this addon." })
     end)
-    window.sharing = button(window, 652, 331, 140, 24, "Pause sharing", function() BM.ToggleSharing(); BM.Refresh() end)
+    window.sharing = button(window, 844, 526, 148, 28, "Pause sharing", function() BM.ToggleSharing(); BM.Refresh() end)
     window.sharing:SetScript("OnEnter", function(self)
         tooltip(self, "Guild data sharing", { "Shares gold, gear, dungeon quests, PvP counters, professions and learned recipes.", "Pausing stops sending and receiving; local tracking continues.", "Previously received copies remain on other guild members' clients." })
     end)
-    window:SetScript("OnHide", function() search:ClearFocus(); GameTooltip:Hide() end)
+    window:SetScript("OnHide", function()
+        window:StopMovingOrSizing(); search:ClearFocus(); GameTooltip:Hide()
+    end)
     BM.ApplyScale(); BM.Refresh()
     return window
 end
 function BM.ResetPosition()
-    BM.DB.position, BM.DB.scale = nil, nil
+    BM.DB.windowAnchor = nil
     BM.State.query, BM.State.partyOnly, BM.DB.partyOnly = "", false, false
-    if window then window.search:SetText(""); BM.ApplyScale() end
+    if window then
+        window.search:SetText(""); window.pages.professions.recipeSearch:SetText(""); BM.ApplyScale()
+    end
 end
 function BM.CreateLauncher()
     local b = CreateFrame("Button", "BorjesMagasinMinimapButton", Minimap)

@@ -77,7 +77,7 @@ function methods:SetJustifyH(v) self.align = v end
 function methods:SetJustifyV(v) self.alignV = v end
 function methods:SetWordWrap(v) self.wordWrap = v end
 for _, name in ipairs({ "SetFontObject", "SetMinMaxValues", "EnableMouse", "EnableMouseWheel",
-    "SetMovable", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightTexture",
+    "SetMovable", "SetToplevel", "SetUserPlaced", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightTexture",
     "SetAutoFocus", "SetMaxLetters", "SetDesaturated" }) do methods[name] = function() end end
 
 function CreateFrame(kind, name, parent) return object(kind, name, parent) end

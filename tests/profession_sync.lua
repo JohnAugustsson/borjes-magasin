@@ -137,4 +137,115 @@ check(bm.GetGuildProfessions("alice-ash")==receivedLarge,"ordinary/older snapsho
 a.m.recipes[1203]=1203*4891; a.m.Fire("TRADE_SKILL_LIST_UPDATE"); advance(a,b,9)
 local pre=packets(a); a.m.Fire("PLAYER_LOGOUT")
 check(packets(a)==pre,"instant logout does not burst a large profession book")
+
+local crafter, viewer = client("Alice Oak"), client("Bob Oak")
+local api = crafter.env.C_TradeSkillUI
+local groupName = "Explosives: Ω"
+api.GetRecipeInfo = function(id)
+    return {learned=true, recipeID=id, categoryID=(id % 3 ~= 0) and 11 or nil}
+end
+api.GetCategoryInfo = function(id)
+    if id == 11 then return {name=groupName, uiOrder=3, parentCategoryID=10} end
+    if id == 10 then return {name="Gadgets", uiOrder=6} end
+end
+advance(crafter,viewer,70)
+crafter.m.Fire("TRADE_SKILL_SHOW"); advance(crafter,viewer,9)
+local start = #crafter.m.sent
+crafter.b.RequestSync(true); advance(crafter,viewer,70)
+local function remoteBook() return skill(viewer.b.GetGuildProfessions("alice-oak"),202) end
+local categorized = remoteBook()
+check(categorized.categories[10].name=="Gadgets" and categorized.categories[11].name==groupName
+    and categorized.categories[11].order==3 and categorized.categories[11].parentID==10,
+    "native roots, nested names, order and localized punctuation cross the guild channel")
+check(categorized.recipeCategories[4891]==11 and not categorized.recipeCategories[3*4891]
+    and #categorized.recipes==1200,"partial categorization keeps all learned spells")
+local pChunks, cChunks = {}, {}
+for i=start+1,#crafter.m.sent do
+    local msg = crafter.m.sent[i]
+    local kind, part, bytes = msg[2]:match("^1|([PC])|[%d%-]+|(%d+)|%d+|(.*)$")
+    if kind then
+        local chunks = kind=="P" and pChunks or cChunks
+        chunks[tonumber(part)] = bytes
+        check(msg.at-crafter.m.sent[i-1].at>=.399,"all extensions use the shared pacer")
+    end
+end
+local pRaw = table.concat(pChunks)
+check(#cChunks>5 and #pChunks>5,"multi-packet base and category transfers arrived")
+local archived = client("Bob Oak",viewer.env.BorjesMagasinDB)
+check(skill(archived.b.GetGuildProfessions("alice-oak"),202).recipeCategories[4891]==11,
+    "offline member categories restored after restart")
+local book={id=202,name="Engineering",rank=175,maxRank=225,recipes={1,2,3},
+    categories={[10]={name="Gadgets",order=6}}, recipeCategories={[1]=10,[2]=10}}
+local v1="1|202:175:225:11:Engineering111"
+check(crafter.b.PackProfessions({book})==v1,"categorized senders produce byte-identical 0.6.0 profession records")
+local legacyClient=client("Bob Oak")
+check(legacyClient.b.StoreGuildProfessions("alice-oak",pRaw)
+    and #skill(legacyClient.b.GetGuildProfessions("alice-oak"),202).recipes==1200,
+    "a receiver that ignores C obtains the entire base book")
+local test=viewer.b
+local stamp=test.Now()
+local other="alice-ash"
+local function readOther() return skill(test.GetGuildProfessions(other),202) end
+local function put(kind, at, body)
+    local store = kind=="C" and test.StoreGuildProfessionCategories or test.StoreGuildProfessions
+    return store(other,at..":"..body)
+end
+check(put("P",stamp-6,v1) and not readOther().categories,"legacy flat payload readable on new receiver")
+local catBody=assert(test.PackProfessionCategories(book))
+check(put("C",stamp-6,catBody) and readOther().recipeCategories[1]==10,"later sidecar decorates cached base")
+book.categories[10].name="Devices"
+local revised=assert(test.PackProfessionCategories(book))
+check(put("C",stamp-3,revised) and readOther().categories[10].name=="Gadgets",
+    "receiving a newer category update before its base leaves the current book intact")
+check(put("P",stamp-3,v1) and readOther().categories[10].name=="Devices","out-of-order category/base arrival converges")
+check(not put("C",stamp-4,catBody),"stale classifications cannot replace newer ones")
+for _, invalid in ipairs({"1:202|10:10:1:1:X1", "1:202|10:98:1:1:X1",
+    "1:202|10:0:1:1:X1|11:0:1:1:Y1", "1:202|10:0:1:900:X1", "1:202|10:0:1:1:X/"}) do
+    check(not put("C",stamp,invalid) and readOther().categories[10].name=="Devices","invalid category extension rejected atomically")
+end
+check(put("P",stamp-2,"1|202:175:225:11:Engineering22") and not readOther().recipeCategories[1]
+    and readOther().recipeCategories[2]==10 and not readOther().recipeCategories[4],
+    "an old sender changing recipes keeps only the old classifications of matching spell IDs")
+check(put("P",stamp-1,"1") and put("P",stamp,v1) and not readOther().categories,
+    "unlearning and then relearning the profession drops obsolete classifications")
+check(not put("C",stamp-3,revised) and not readOther().categories,
+    "a late category packet from an unlearned career cannot reappear after relearning")
+
+-- Reclassify without changing learned spell IDs. The optional transfer
+-- remains atomic when one of its chunks is dropped, then a manual retry repairs it.
+groupName="Bombs"
+crafter.m.Fire("TRADE_SKILL_LIST_UPDATE"); advance(crafter,viewer,9)
+crafter.b.SetHeartbeatMinutes(5)
+advance(crafter,viewer,340,function(msg,from)
+    return from==crafter and msg[2]:match("^1|C|[%d%-]+|2|")
+end)
+check(remoteBook().categories[11].name=="Explosives: Ω" and #remoteBook().recipes==1200,
+    "dropping one category chunk retains the prior tree and completed base")
+local seenChanged=false
+for i=start+1,#crafter.m.sent do
+    if crafter.m.sent[i][2]:find("Bombs",1,true) then seenChanged=true end
+end
+check(seenChanged,"changed categories with identical recipes are shared on heartbeat")
+crafter.b.RequestSync(true); advance(crafter,viewer,70)
+check(remoteBook().categories[11].name=="Bombs","manual resend repairs a partial sidecar")
+
+local maxBook=large[1]
+maxBook.categories,maxBook.recipeCategories={},{}
+for i=1,256 do maxBook.categories[i]={name=string.rep("Q",96),order=i} end
+for i,id in ipairs(maxBook.recipes) do maxBook.recipeCategories[id]=i%256+1 end
+local maximum=assert(test.PackProfessionCategories(maxBook))
+check(#maximum>test.MAX_WIRE_BYTES and #maximum+12<=test.MAX_PROFESSION_BYTES,
+    "maximum category names and learned IDs fit a single skill's bounded transfer")
+local function reverse(receiver,kind,id,raw)
+    local n=math.ceil(#raw/180)
+    for i=n,1,-1 do
+        receiver.m.Fire("CHAT_MSG_ADDON",receiver.b.PREFIX,"1|"..kind.."|"..id.."|"..i.."|"..n.."|"..raw:sub(180*(i-1)+1,180*i),"GUILD","Alice Ash")
+    end
+end
+stamp=test.Now()
+reverse(viewer,"C","124",stamp..":"..maximum)
+reverse(viewer,"P","125",stamp..":"..assert(test.PackProfessions({maxBook})))
+local maxRemote=skill(test.GetGuildProfessions(other),maxBook.id)
+check(maxRemote.recipeCategories[maxBook.recipes[2048]]==1 and maxRemote.categories[256].order==256,
+    "maximum category transfer survives reverse chunk order before the base arrives")
 print(assertions.." profession transport, persistence, limits and compatibility checks passed.")

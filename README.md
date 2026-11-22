@@ -1,6 +1,6 @@
 # borjes-magasin
 
-A dependency-free WoW Forever guild ledger, **version 0.6.0**, for Interface 16001.
+A dependency-free WoW Forever guild ledger, **version 0.7.0**, for Interface 16001.
 The roster and statistics now come from the client and guild addon messages.
 There are no built-in fictional members or statistics.
 
@@ -13,30 +13,26 @@ channel**. Members without this addon receive no visible chat messages.
 No companion application, account, web service, HTTP call or external database
 is involved.
 
-Open the standard Guild & Communities window and click its **bear tab**.
-`/borjes`, `/bm`, `/borjes-magasin`, and the minimap bear also open that tab.
-The ledger follows the normal guild window; native tabs and closing still work.
-Opening during combat waits until combat ends. Drag the minimap bear along the
-outer ring to reposition it.
+Open the ledger with `/bm`, `/borjes`, `/borjes-magasin`, or the minimap bear.
+Drag the title bar to move it. The ledger remembers its position and fits
+smaller screens. Press Escape or click the close button to dismiss it.
+Use `/bm reset` to center the window and clear the filters.
 
 ### Guild professions
 
-Open **Professions**, select a guild member, then pick one of their professions
-to browse or search their learned recipes. The member list supports the usual
-name search and party filter. Open each of your own crafting books with its
-search and filters cleared to record the fullest recipe list. **Sync now**
-shares the latest collection, and the
-regular sync schedule also carries profession updates. Previously shared
-collections remain available when a member is offline.
+Open **Professions**, select a guild member, and choose a profession. Recipes
+are grouped under the headings from the crafter's profession book. Type a
+recipe name, spell ID, or category into the recipe filter. The member search
+and party filter control which guild members appear in the roster.
 
-Guildmates need version 0.6.0 or later to share professions. A member who has
-never shared, a crafting book that has never been opened, and a scanned book
-with no learned recipes have separate states in the tab.
+Open each of your own crafting books with the profession filters cleared,
+then click **Sync now** to share the latest collection. The regular sync
+schedule also shares profession updates. Guildmates can browse your last
+shared collection while you are offline.
 
-Version 0.3.1 fixes the guild-chat scrollbar showing above the ledger. Its
-native HIGH drawing layer is temporarily lowered while the bear tab is active,
-then restored on native navigation, closing or minimizing the guild window.
-Chat visibility, scroll position and the other guild controls are preserved.
+Version 0.6.0 can share recipe lists. To share their native categories,
+each crafter needs 0.7.0 and must open their books again. Older lists
+remain searchable while you wait for updated snapshots.
 
 Sharing starts enabled. **Pause sharing** stops sending and receiving; local
 tracking continues. Existing copies on other players' computers remain there.
@@ -211,8 +207,7 @@ the production pack/unpack functions; it does not simulate a second live client.
 - `/borjes`: toggle the guild ledger.
 - `/borjes sync`: refresh your data and request online members' snapshots.
 - `/borjes share`: pause/resume guild data sharing.
-- `/borjes reset`: reset search, party filter and obsolete positioning settings;
-  keep actual statistics and snapshots.
+- `/borjes reset` centers the ledger and clears the member, party and recipe filters.
 - `/borjes help`: show commands.
 - `/bm selftest`: run the manual solo diagnostic.
 - `/bm selftest report`: repeat the last solo diagnostic report.
@@ -234,7 +229,7 @@ is `Textures/MinimapIcon.tga`. Its PNG copy is in the user's Downloads folder.
 collects local data and resolves guild/party membership; `Codec.lua` implements
 bounded length-prefixed arrays/strings; `Sync.lua` implements versioned discovery,
 chunk assembly and rate-limited sends. `UI.lua`, `Guild.lua` and `Core.lua` handle
-the existing compact guild panel, native UI integration and events.
+the standalone ledger, its launch controls and game events.
 
 Prefix `BorjesMagasin1`, protocol 1: `1|H` requests snapshots;
 `1|S|transfer-id|part|count|chunk` sends a snapshot. Chunks contain at most 180
@@ -344,8 +339,8 @@ sharing pauses, client restrictions, guild changes and date rollover. Capture
 checks include quest states, money/equipment/character-pane events, restricted
 values, gray and qualifying kills, unknown levels, own pets, duplication and
 instance exclusion. A 203-member stress test checks lazy gear reads, hidden-window inactivity, coalesced updates, item-cache invalidation, and the profiler lifecycle. UI tests retain filtering, sorting, tooltips, empty rosters,
-widget reuse, minimap placement, native guild navigation, combat deferral and
-load ordering/failure recovery. Mock previews are not in-game screenshots.
+widget reuse, minimap placement, standalone window positioning, independent guild navigation,
+and opening with the native guild UI disabled or during combat. Mock previews are not in-game screenshots.
 Forever surname tests reproduce the split unit-name API results and spaced guild
 roster observed in the actual client. They check one self row, party/raid filters,
 same-first-name and same-surname members, accented names, spaced/hyphenated senders,

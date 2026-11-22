@@ -92,14 +92,98 @@ function BM.UnpackProfessions(wire)
     return result
 end
 
+-- Keep the 0.6.0 profession packet intact. Each optional category packet
+-- describes one skill using actual spell IDs rather than recipe positions.
+-- Parent-only nodes carry an empty list. A large book still gets its own
+-- 64 KiB allowance and never displaces the base list of learned recipes.
+local function validCategory(node)
+    return type(node) == "table" and type(node.name) == "string" and #node.name > 0
+        and BM.Text(node.name, 96) == node.name and BM.Integer(node.order, 0, 1000000)
+        and (node.parentID == nil or BM.Integer(node.parentID, 1, MAX_ID))
+end
+
+local function validPath(nodes, id)
+    for _ = 1, 16 do
+        local node = nodes[id]
+        if not validCategory(node) then return false end
+        id = node.parentID
+        if not id then return true end
+    end
+    return false
+end
+
+function BM.PackProfessionCategories(book)
+    if type(book) ~= "table" or not BM.Integer(book.id, 1, MAX_ID) then return end
+    local nodes, links = book.categories, book.recipeCategories
+    if type(nodes) ~= "table" or type(links) ~= "table" or type(book.recipes) ~= "table" or #book.recipes > MAX_RECIPES then return end
+    local groups, keys = {}, {}
+    for _, spell in ipairs(book.recipes) do
+        local leaf = links[spell]
+        if leaf then
+            if not BM.Integer(leaf, 1, MAX_ID) then return end
+            if not groups[leaf] then
+                if not validPath(nodes, leaf) then return end
+                local id = leaf
+                while id and not groups[id] do
+                    if #keys >= 256 then return end
+                    keys[#keys + 1], groups[id] = id, {}
+                    id = nodes[id].parentID
+                end
+            end
+            groups[leaf][#groups[leaf] + 1] = spell
+        end
+    end
+    if #keys == 0 then return end
+    table.sort(keys)
+    local out = {"1:" .. book.id}
+    for _, id in ipairs(keys) do
+        local n, ids = nodes[id], packIDs(groups[id])
+        if not ids then return end
+        out[#out + 1] = table.concat({id, n.parentID or 0, n.order, #n.name}, ":") .. ":" .. n.name .. ids
+    end
+    local wire = table.concat(out, "|")
+    if #wire + 12 <= BM.MAX_PROFESSION_BYTES then return wire end
+end
+
+local function unpackCategories(wire)
+    local skill, pos = wire:match("^1:(%d+)|()")
+    skill = tonumber(skill)
+    if not BM.Integer(skill, 1, MAX_ID) or wire:sub(-1) == "|" then return end
+    local nodes, links, count, spells = {}, {}, 0, 0
+    while pos <= #wire do
+        count = count + 1
+        if count > 256 then return end
+        local ending = wire:find("|", pos, true) or #wire + 1
+        local row = wire:sub(pos, ending - 1)
+        local id, parent, order, size, start = row:match("^(%d+):(%d+):(%d+):(%d+):()")
+        id, parent, order, size = tonumber(id), tonumber(parent), tonumber(order), tonumber(size)
+        if not BM.Integer(id, 1, MAX_ID) or nodes[id] or not BM.Integer(size, 1, 96) or start + size - 1 > #row then return end
+        local node = {name = row:sub(start, start + size - 1), parentID = parent ~= 0 and parent or nil, order = order}
+        if not validCategory(node) then return end
+        nodes[id] = node
+        local ids = unpackIDs(row:sub(start + size))
+        if not ids or spells + #ids > MAX_RECIPES then return end
+        for _, spell in ipairs(ids) do
+            if links[spell] then return end
+            links[spell] = id
+        end
+        spells = spells + #ids
+        pos = ending + 1
+    end
+    if spells == 0 then return end
+    for id in pairs(nodes) do if not validPath(nodes, id) then return end end
+    return skill, nodes, links
+end
+
 local decodedScope, decoded = nil, {}
-local function cache(create)
+local function cache(create, key)
     if not BM.GuildScope or not BM.DB then return end
     if decodedScope ~= BM.GuildScope then decodedScope, decoded = BM.GuildScope, {} end
-    local all = BM.DB.guildProfessions
+    key = key or "guildProfessions"
+    local all = BM.DB[key]
     if type(all) ~= "table" then
         if not create then return end
-        all = {}; BM.DB.guildProfessions = all
+        all = {}; BM.DB[key] = all
     end
     local guild = all[BM.GuildScope]
     if type(guild) ~= "table" then
@@ -109,12 +193,51 @@ local function cache(create)
     return guild
 end
 
-local function readPayload(raw)
+local function splitPayload(raw)
     if type(raw) ~= "string" or #raw > BM.MAX_PROFESSION_BYTES then return end
     local stamp, start = raw:match("^(%d+):()")
     local at = tonumber(stamp)
     if not BM.Integer(at, 1, BM.Now() + 300) then return end
-    return BM.UnpackProfessions(raw:sub(start)), at
+    return raw:sub(start), at
+end
+
+local function readPayload(raw)
+    local wire, at = splitPayload(raw)
+    if wire then return BM.UnpackProfessions(wire), at end
+end
+
+local function addCategories(peer, books, at)
+    local guild = cache(false, "guildProfessionCategories")
+    local metadata = guild and guild[peer]
+    if type(metadata) ~= "table" then return end
+    for _, book in ipairs(books) do
+        local record = metadata[book.id]
+        local wire, stamp
+        if type(record) == "table" then
+            wire, stamp = splitPayload(record.raw)
+            if stamp and stamp > at then wire, stamp = splitPayload(record.previous) end
+        end
+        -- A newer category packet can arrive before its P packet. An old
+        -- client can also send a later P on its own. Only decorate recipes
+        -- present in that character's accepted snapshot.
+        if wire and stamp <= at and book.recipes then
+            local skill, nodes, links = unpackCategories(wire)
+            if skill == book.id then
+                local categories, recipes = {}, {}
+                for _, spell in ipairs(book.recipes) do
+                    local id = links[spell]
+                    if id then
+                        recipes[spell] = id
+                        while id and not categories[id] do
+                            categories[id] = nodes[id]
+                            id = nodes[id].parentID
+                        end
+                    end
+                end
+                if next(recipes) then book.categories, book.recipeCategories = categories, recipes end
+            end
+        end
+    end
 end
 
 function BM.GetGuildProfessions(peer)
@@ -127,7 +250,48 @@ function BM.GetGuildProfessions(peer)
         previous = { raw = raw, books = books, at = books and at }
         decoded[peer] = previous
     end
+    if previous.books and not previous.decorated then
+        addCategories(peer, previous.books, previous.at)
+        previous.decorated = true
+    end
     return previous.books, previous.at
+end
+
+function BM.StoreGuildProfessionCategories(peer, raw)
+    local wire, at = splitPayload(raw)
+    local skill = wire and unpackCategories(wire)
+    if not skill then return false end
+    local baseGuild = cache(false)
+    local base, baseAt = splitPayload(baseGuild and baseGuild[peer])
+    if baseAt and (at < baseAt or (at == baseAt and not base:find("|" .. skill .. ":", 1, true))) then return false end
+    local guild = cache(true, "guildProfessionCategories")
+    if not guild then return false end
+    local records = guild[peer]
+    if type(records) ~= "table" then records = {}; guild[peer] = records end
+    local old = records[skill]
+    local _, oldAt = splitPayload(type(old) == "table" and old.raw)
+    if oldAt and oldAt > at then return false end
+    if not records[skill] then
+        local count, oldest, oldestAt = 0
+        for id, record in pairs(records) do
+            local _, stamp = splitPayload(type(record) == "table" and record.raw)
+            count = count + 1
+            if not oldestAt or (stamp or 0) < oldestAt then oldest, oldestAt = id, stamp or 0 end
+        end
+        if count >= MAX_BOOKS then
+            if at <= oldestAt then return false end
+            records[oldest] = nil
+        end
+    end
+    -- Keep at most one fallback if this packet is ahead of the base snapshot.
+    -- Losing a P chunk must not hide the last complete category display.
+    local previous
+    if oldAt and at > (baseAt or 0) then
+        previous = oldAt <= (baseAt or 0) and old.raw or old.previous
+    end
+    records[skill] = {raw = raw, previous = previous}
+    decoded[peer] = nil
+    return true
 end
 
 function BM.StoreGuildProfessions(peer, raw)
@@ -152,6 +316,23 @@ function BM.StoreGuildProfessions(peer, raw)
     end
     local guild = cache(true)
     if not guild then return false end
+    local categoryGuild = cache(false, "guildProfessionCategories")
+    local records = categoryGuild and categoryGuild[peer]
+    if type(records) == "table" then
+        local ranks, reset = {}, {}
+        for _, b in ipairs(books) do ranks[b.id] = b.rank end
+        for _, b in ipairs(old or {}) do
+            if ranks[b.id] and b.rank > ranks[b.id] then reset[b.id] = true end
+        end
+        for id, record in pairs(records) do
+            local _, stamp = splitPayload(type(record) == "table" and record.raw)
+            if not stamp or (not ranks[id] and stamp <= at) or (reset[id] and stamp < at) then
+                records[id] = nil
+            elseif not ranks[id] or reset[id] or stamp <= at then
+                record.previous = nil
+            end
+        end
+    end
     guild[peer] = raw
     decoded[peer] = { raw = raw, books = books, at = at }
     return true
