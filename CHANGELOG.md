@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1 — 2026-11-29
+
+- Show a dismissible warning when a player on the guild blacklist joins your party or raid subgroup. The popup includes the reason and reporting guildmate and lets you read other notes for that player.
+- Check your current group at login and when the first report arrives during a party. A dismissed warning can appear again after the player leaves and rejoins.
+
+## 0.8.0 — 2026-11-29
+
+- Add a guild-wide **Blacklist** page. Any guild member can enter a player's full name and a reason. Reports show who added them, and guildmates can add independent notes about the same player.
+- Save notes separately for each guild and share them with other 0.8.0 clients. Joining or returning members can catch up from an online guildmate who has a copy.
+
 ## 0.7.0 — 2026-11-22
 
 - Open the guild ledger in a larger, movable window with `/bm` or the minimap bear. It remembers its position, fits smaller displays, and leaves guild chat and the roster available.

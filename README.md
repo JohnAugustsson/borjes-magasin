@@ -1,6 +1,6 @@
 # borjes-magasin
 
-A dependency-free WoW Forever guild ledger, **version 0.7.0**, for Interface 16001.
+A dependency-free WoW Forever guild ledger, **version 0.8.1**, for Interface 16001.
 The roster and statistics now come from the client and guild addon messages.
 There are no built-in fictional members or statistics.
 
@@ -17,6 +17,25 @@ Open the ledger with `/bm`, `/borjes`, `/borjes-magasin`, or the minimap bear.
 Drag the title bar to move it. The ledger remembers its position and fits
 smaller screens. Press Escape or click the close button to dismiss it.
 Use `/bm reset` to center the window and clear the filters.
+
+### Guild blacklist
+
+Open **Blacklist**, enter a player's first name and surname, and add a reason.
+Any guild member can contribute, including reports about players outside the guild.
+Adding the same player again updates your own note. Other members' notes about that
+player remain visible with their authors. Each guild keeps its own list.
+
+When a listed player is in your party or your five-player raid subgroup, a popup
+shows the reason and who reported it. Use **Next note** to read other reports.
+**Dismiss** acknowledges that player for this visit. If they leave and rejoin,
+you get a fresh warning. Warnings also work with the ledger closed and guild
+sharing paused, using the notes already saved for your guild.
+
+Notes are saved locally and shared with guildmates running 0.8.0 or later over the
+guild addon channel. Guildmates can pass on saved reports while the original author
+is offline. **Pause sharing** lets you keep adding notes locally. Resuming sharing
+or using **Sync now** reconciles copies. Each guild retains its 1,000 most recent
+notes. The list is informational and does not change your in-game ignore list.
 
 ### Guild professions
 
@@ -207,13 +226,13 @@ the production pack/unpack functions; it does not simulate a second live client.
 - `/borjes`: toggle the guild ledger.
 - `/borjes sync`: refresh your data and request online members' snapshots.
 - `/borjes share`: pause/resume guild data sharing.
-- `/borjes reset` centers the ledger and clears the member, party and recipe filters.
+- `/borjes reset` centers the ledger and clears the member, party, recipe and blacklist filters.
 - `/borjes help`: show commands.
 - `/bm selftest`: run the manual solo diagnostic.
 - `/bm selftest report`: repeat the last solo diagnostic report.
 
 `BorjesMagasinDB` saves UI preferences, each local character's snapshot and
-counters, and received snapshots separated by guild and realm. Data for former
+counters, and received snapshots and blacklist notes separated by guild and realm. Data for former
 guilds is not displayed or sent in a new guild. Old prototype preferences migrate;
 fictional data was never saved and is not carried into the live roster.
 Normal WoW logout/reload writes SavedVariables; an abnormal client termination
@@ -230,6 +249,11 @@ collects local data and resolves guild/party membership; `Codec.lua` implements
 bounded length-prefixed arrays/strings; `Sync.lua` implements versioned discovery,
 chunk assembly and rate-limited sends. `UI.lua`, `Guild.lua` and `Core.lua` handle
 the standalone ledger, its launch controls and game events.
+
+`Blacklist.lua` stores one current note per player and author within each guild.
+`BlacklistWire.lua` compares a fingerprint of the list and replays saved reports
+through the guild channel when guildmates' lists differ. Forwarded reports retain the author
+recorded in the original guildmate's copy.
 
 Prefix `BorjesMagasin1`, protocol 1: `1|H` requests snapshots;
 `1|S|transfer-id|part|count|chunk` sends a snapshot. Chunks contain at most 180

@@ -703,6 +703,145 @@ local function createProfessions(parent)
     end
     return p
 end
+local function createBlacklist(parent)
+    local p = CreateFrame("Frame", nil, parent); p:SetAllPoints()
+    local list = surface(p, 0, 0, 594, PAGE_H)
+    local form = surface(p, 606, 0, 370, PAGE_H)
+    local function field(box, x, y, width, height, limit)
+        local border = surface(box, x, y, width, height, C.bg)
+        local edit = CreateFrame("EditBox", nil, border)
+        edit:SetPoint("TOPLEFT", 8, -4); edit:SetSize(width - 16, height - 8)
+        edit:SetFontObject("GameFontHighlight"); edit:SetAutoFocus(false); edit:SetMaxLetters(limit)
+        edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        return edit
+    end
+
+    label(list, 12, 6, 234, 32, "Guild blacklist", 16, C.gold)
+    p.search = field(list, 256, 8, 326, 30, 100)
+    local hint = label(p.search:GetParent(), 8, 0, 310, 30, "Find a player, note or author", 12, C.muted)
+    p.scroll = scroll(list, 6, 48, 582, PAGE_H - 56)
+    p.empty = label(list, 16, 132, 552, 92, "", 13, C.muted, "CENTER")
+    p.empty:SetWordWrap(true)
+    p.reportRows, p.layout = {}, {}
+    local width = p.scroll.contentWidth
+    local measure = label(p.scroll.content, 0, 0, width - 20, 0, "", 12)
+    measure:SetWordWrap(true); measure:SetNonSpaceWrap(true); measure:SetAlpha(0)
+    local rowHeights = setmetatable({}, { __mode = "k" })
+    local measureScale = p:GetEffectiveScale()
+    local function drawRows()
+        local top = p.scroll:GetVerticalScroll()
+        local first, last = 1, #p.layout
+        while first <= last do
+            local middle = math.floor((first + last) / 2)
+            local item = p.layout[middle]
+            if item.top + item.height <= top then first = middle + 1 else last = middle - 1 end
+        end
+        local used = 0
+        for i = first, #p.layout do
+            local item = p.layout[i]
+            if item.top >= top + p.scroll.viewportHeight then break end
+            used = used + 1
+            local row = p.reportRows[used]
+            if not row then
+                row = surface(p.scroll.content, 0, 0, width, 1, C.row)
+                row.player = label(row, 10, 4, width - 100, 18, "", 13, C.gold)
+                row.age = label(row, width - 88, 4, 78, 18, "", 10, C.muted, "RIGHT")
+                row.author = label(row, 10, 23, width - 20, 15, "", 10, C.muted)
+                row.note = label(row, 10, 42, width - 20, 0, "", 12)
+                row.note:SetWordWrap(true); row.note:SetNonSpaceWrap(true); row.note:SetJustifyV("TOP")
+                p.reportRows[used] = row
+            end
+            local entry = item.entry
+            row.entry = entry
+            row:SetPoint("TOPLEFT", 0, -item.top); row:SetHeight(item.height - 4)
+            row.player:SetText(entry.player); row.age:SetText(BM.Age(entry.at))
+            row.author:SetText("By " .. entry.author); row.note:SetText(entry.note)
+            row.note:SetHeight(item.height - 54)
+            row:Show()
+        end
+        for i = used + 1, #p.reportRows do p.reportRows[i].entry = nil; p.reportRows[i]:Hide() end
+    end
+    p.scroll:HookScript("OnVerticalScroll", drawRows)
+
+    label(form, 16, 8, 338, 30, "Add a note", 16, C.gold)
+    label(form, 16, 50, 338, 21, "Player's full name", 12)
+    p.nameInput = field(form, 16, 74, 338, 34, 128)
+    label(form, 16, 126, 170, 22, "Reason to avoid", 12)
+    p.length = label(form, 192, 126, 162, 22, "", 10, C.muted, "RIGHT")
+    p.noteInput = field(form, 16, 152, 338, 116, 320)
+    p.noteInput:SetMultiLine(true); p.noteInput:SetJustifyV("TOP")
+    p.nameInput:SetScript("OnEnterPressed", function(self) self:ClearFocus(); p.noteInput:SetFocus() end)
+    p.nameInput:SetScript("OnTabPressed", function(self) self:ClearFocus(); p.noteInput:SetFocus() end)
+    p.noteInput:SetScript("OnTabPressed", function(self) self:ClearFocus(); p.nameInput:SetFocus() end)
+    p.noteInput:SetScript("OnTextChanged", function(self)
+        local bytes = #(self:GetText() or "")
+        p.length:SetText(bytes .. " / 240 bytes"); p.length:SetTextColor(unpack(bytes > 240 and C.red or C.muted))
+    end)
+    p.noteInput:SetText("")
+    p.notice = label(form, 16, 356, 338, 48, "", 12, C.muted)
+    p.notice:SetWordWrap(true)
+    local tip = label(form, 16, 274, 338, 34, "Saving again for the same player updates your own note.", 11, C.muted)
+    tip:SetWordWrap(true)
+    p.submit = button(form, 16, 316, 338, 32, "Save note", function()
+        if p.scope ~= BM.GuildScope then p:Refresh(); return end
+        local note = p.noteInput:GetText():gsub("[\r\n]+", " ")
+        local ok, err = BM.AddBlacklistEntry(p.nameInput:GetText(), note)
+        if ok then
+            p.nameInput:SetText(""); p.noteInput:SetText("")
+            p.nameInput:ClearFocus(); p.noteInput:ClearFocus()
+        end
+        p.notice:SetTextColor(unpack(ok and C.green or C.red))
+        p.notice:SetText(ok and (BM.DB.sharing == false and "Note saved locally. Guild sharing is paused." or "Note saved.") or err)
+        p:Refresh()
+    end)
+    function p:Refresh()
+        if self.scope ~= BM.GuildScope then
+            self.scope = BM.GuildScope
+            self.nameInput:SetText(""); self.noteInput:SetText(""); self.notice:SetText("")
+            if self.search:GetText() ~= "" then self.search:SetText("") end
+            self.scroll:SetVerticalScroll(0)
+        end
+        self.submit:SetEnabled(BM.GuildScope ~= nil)
+        local query = (self.search:GetText() or ""):match("^%s*(.-)%s*$"):lower()
+        local entries, height = BM.GetBlacklistEntries(), 0
+        local scale = self:GetEffectiveScale()
+        if scale ~= measureScale then
+            measureScale, rowHeights = scale, setmetatable({}, { __mode = "k" })
+            self.lastEntries = nil
+        end
+        if self.lastEntries == entries and self.lastQuery == query then drawRows(); return end
+        self.lastEntries, self.lastQuery = entries, query
+        self.layout = {}
+        for _, entry in ipairs(entries) do
+            if query == "" or entry.player:lower():find(query, 1, true) or entry.author:lower():find(query, 1, true)
+                or entry.note:lower():find(query, 1, true) then
+                local rowHeight = rowHeights[entry]
+                if not rowHeight then
+                    measure:SetText(entry.note)
+                    rowHeight = 54 + math.max(16, math.ceil(measure:GetStringHeight()) + 6)
+                    rowHeights[entry] = rowHeight
+                end
+                self.layout[#self.layout + 1] = { entry = entry, top = height, height = rowHeight }
+                height = height + rowHeight
+            end
+        end
+        self.empty:SetShown(#self.layout == 0)
+        self.empty:SetText(not BM.GuildScope and "Join a guild to view and add blacklist notes."
+            or (#entries == 0 and "No players have been added to the guild blacklist." or "No notes match your search."))
+        self.scroll.content:SetHeight(math.max(height, self.scroll.viewportHeight))
+        self.scroll:SetVerticalScroll(math.min(self.scroll:GetVerticalScroll(), math.max(0, height - self.scroll.viewportHeight)))
+        drawRows()
+    end
+    p.search:SetScript("OnTextChanged", function(self)
+        hint:SetShown(self:GetText() == "")
+        p.scroll:SetVerticalScroll(0)
+        if p:IsVisible() then p:Refresh() end
+    end)
+    p.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    p:SetScript("OnHide", function() p.search:ClearFocus(); p.nameInput:ClearFocus(); p.noteInput:ClearFocus() end)
+    return p
+end
+
 local function createSettings(parent)
     local p = surface(parent, 0, 0, PAGE_W, PAGE_H)
     label(p, 22, 20, 900, 32, "Guild sync", 18, C.gold)
@@ -727,6 +866,62 @@ local function createSettings(parent)
     end
     return p
 end
+
+-- A party warning has its own frame so it works while the guild ledger is closed.
+local function createPartyWarning()
+    local width = 420
+    local f = surface(UIParent, 0, 0, width, 140)
+    f:ClearAllPoints(); f:SetPoint("TOP", UIParent, "TOP", 0, -72)
+    f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+    f:SetBackdropBorderColor(unpack(C.red))
+    label(f, 16, 10, width - 32, 18, "Party member on the guild blacklist", 12, C.red)
+    f.player = label(f, 16, 32, width - 32, 0, "", 18, C.gold)
+    f.note = label(f, 16, 0, width - 32, 0, "", 13)
+    f.author = label(f, 16, 0, width - 32, 0, "", 11, C.muted)
+    for _, text in ipairs({f.player, f.note, f.author}) do
+        text:SetWordWrap(true); text:SetNonSpaceWrap(true); text:SetJustifyV("TOP")
+    end
+    f.nextReport = button(f, 0, 0, 138, 26, "", function()
+        f.index = f.index % #f.warning.reports + 1
+        f:Render()
+    end)
+    f.nextReport:ClearAllPoints(); f.nextReport:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
+    f.dismiss = button(f, 0, 0, 146, 26, "Dismiss", function() BM.DismissPartyWarning(f.warning.id) end)
+    f.dismiss:ClearAllPoints(); f.dismiss:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 12)
+
+    local function wrapAt(text, y, value)
+        text:ClearAllPoints(); text:SetPoint("TOPLEFT", 16, -y)
+        text:SetHeight(0); text:SetText(value)
+        local height = math.ceil(text:GetStringHeight()) + (text == f.note and 12 or 4)
+        text:SetHeight(height)
+        return y + height
+    end
+    function f:Render()
+        local reports = self.warning.reports
+        local report = reports[self.index]
+        local y = wrapAt(self.player, 32, self.warning.player)
+        y = wrapAt(self.note, y + 5, report.note)
+        y = wrapAt(self.author, y + 3, "Reported by " .. report.author)
+        self:SetHeight(y + 50)
+        self.nextReport:SetShown(#reports > 1)
+        self.nextReport.label:SetText("Next note (" .. self.index .. "/" .. #reports .. ")")
+        self.dismiss.label:SetText(self.waiting > 0 and ("Dismiss (" .. self.waiting .. " waiting)") or "Dismiss")
+    end
+    return f
+end
+
+function BM.SetPartyWarnings(warnings)
+    local warning, f = warnings[1], BM.PartyWarningPopup
+    if not warning then
+        if f then f.warning = nil; f:Hide() end
+        return
+    end
+    if not f then f = createPartyWarning(); BM.PartyWarningPopup = f end
+    if not f.warning or f.warning.id ~= warning.id then f.index = 1 end
+    f.warning, f.waiting = warning, #warnings - 1
+    f.index = math.min(f.index, #warning.reports)
+    f:Render(); f:Show()
+end
 function BM.ApplyScale()
     if not window then return end
     local width, height = UIParent:GetWidth(), UIParent:GetHeight()
@@ -750,13 +945,15 @@ function BM.RefreshSyncStatus()
 end
 function BM.Refresh()
     if not window or not window:IsVisible() then return end
-    local settings = BM.State.tab == "settings"
-    window.partyFilter:SetShown(not settings); window.searchBox:SetShown(not settings)
+    local tab = BM.State.tab
+    local rosterPage = tab ~= "settings" and tab ~= "blacklist"
+    window.partyFilter:SetShown(rosterPage); window.searchBox:SetShown(rosterPage)
     for id, page in pairs(window.pages) do page:SetShown(id == BM.State.tab); active(window.tabs[id], id == BM.State.tab) end
     BM.RefreshSyncStatus()
-    if settings then
-        window.pages.settings:Refresh()
-        window.footer:SetText("Settings saved for this account")
+    if not rosterPage then
+        window.pages[tab]:Refresh()
+        if tab == "settings" then window.footer:SetText("Settings saved for this account")
+        else window.footer:SetText(BM.GuildName or "") end
         return
     end
     local visible = members(BM.State.query, "name", "week", true)
@@ -804,12 +1001,12 @@ function BM.CreateWindow()
     window.tabs, window.pages = {}, {}
     local tabX = 16
     for _, tab in ipairs({ { "pvp", "World PvP", 94 }, { "quests", "Dungeon Quests", 122 }, { "gold", "Gold", 57 },
-        { "gear", "Gear", 57 }, { "professions", "Professions", 102 }, { "settings", "Settings", 76 } }) do
+        { "gear", "Gear", 57 }, { "professions", "Professions", 102 }, { "blacklist", "Blacklist", 82 }, { "settings", "Settings", 76 } }) do
         local id = tab[1]
         window.tabs[id] = button(window, tabX, 56, tab[3], 32, tab[2], function() BM.ShowTab(id) end)
         tabX = tabX + tab[3] + 6
     end
-    window.partyFilter = button(window, 608, 56, 114, 32, "Party only: Off", function()
+    window.partyFilter = button(window, 650, 56, 108, 32, "Party only: Off", function()
         BM.State.partyOnly = not BM.State.partyOnly; BM.DB.partyOnly = BM.State.partyOnly
         BM.UpdateParty()
         for _, page in pairs(window.pages) do if page.rows then page.scroll:SetVerticalScroll(0) end end
@@ -818,12 +1015,12 @@ function BM.CreateWindow()
     window.partyFilter:SetScript("OnEnter", function(self)
         tooltip(self, "Party only", { "Shows guild members in your current party (or raid subgroup).", "You are included." })
     end)
-    local searchBox = surface(window, 734, 56, 258, 32)
+    local searchBox = surface(window, 766, 56, 226, 32)
     window.searchBox = searchBox
     local search = CreateFrame("EditBox", nil, searchBox)
-    search:SetPoint("LEFT", 8, 0); search:SetSize(212, 30); search:SetFontObject("GameFontHighlight")
+    search:SetPoint("LEFT", 8, 0); search:SetSize(180, 30); search:SetFontObject("GameFontHighlight")
     search:SetAutoFocus(false); search:SetMaxLetters(60)
-    local placeholder = label(searchBox, 8, 0, 212, 32, "Search members or classes", 12, C.muted)
+    local placeholder = label(searchBox, 8, 0, 180, 32, "Search members or classes", 12, C.muted)
     search:SetScript("OnTextChanged", function(self)
         BM.State.query = self:GetText(); placeholder:SetShown(BM.State.query == "")
         if window.pages.pvp then
@@ -833,13 +1030,14 @@ function BM.CreateWindow()
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus(); BM.Close() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    button(searchBox, 228, 4, 25, 24, "x", function() search:SetText(""); search:ClearFocus() end)
+    button(searchBox, 196, 4, 25, 24, "x", function() search:SetText(""); search:ClearFocus() end)
     window.search = search
     local content = CreateFrame("Frame", nil, window)
     content:SetPoint("TOPLEFT", 16, -98); content:SetSize(PAGE_W, PAGE_H)
     window.pages.pvp = createPVP(content); window.pages.quests = createQuests(content)
     window.pages.gold = createGold(content); window.pages.gear = createGear(content)
-    window.pages.professions = createProfessions(content); window.pages.settings = createSettings(content)
+    window.pages.professions = createProfessions(content); window.pages.blacklist = createBlacklist(content)
+    window.pages.settings = createSettings(content)
     window.footer = label(window, 16, 526, 510, 28, "", 12, C.muted)
     window.sync = button(window, 624, 526, 210, 28, "Sync now", function() BM.RequestSync(true); BM.Refresh() end)
     window.sync:SetScript("OnEnter", function(self)
@@ -847,7 +1045,7 @@ function BM.CreateWindow()
     end)
     window.sharing = button(window, 844, 526, 148, 28, "Pause sharing", function() BM.ToggleSharing(); BM.Refresh() end)
     window.sharing:SetScript("OnEnter", function(self)
-        tooltip(self, "Guild data sharing", { "Shares gold, gear, dungeon quests, PvP counters, professions and learned recipes.", "Pausing stops sending and receiving; local tracking continues.", "Previously received copies remain on other guild members' clients." })
+        tooltip(self, "Guild data sharing", { "Shares gold, gear, dungeon quests, PvP counters, professions, learned recipes and blacklist notes.", "Pausing stops sending and receiving; local tracking continues.", "Previously received copies remain on other guild members' clients." })
     end)
     window:SetScript("OnHide", function()
         window:StopMovingOrSizing(); search:ClearFocus(); GameTooltip:Hide()
@@ -859,7 +1057,7 @@ function BM.ResetPosition()
     BM.DB.windowAnchor = nil
     BM.State.query, BM.State.partyOnly, BM.DB.partyOnly = "", false, false
     if window then
-        window.search:SetText(""); window.pages.professions.recipeSearch:SetText(""); BM.ApplyScale()
+        window.search:SetText(""); window.pages.professions.recipeSearch:SetText(""); window.pages.blacklist.search:SetText(""); BM.ApplyScale()
     end
 end
 function BM.CreateLauncher()

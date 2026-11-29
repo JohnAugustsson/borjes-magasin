@@ -46,6 +46,16 @@ function methods:CreateTexture(name, layer) local t = object("Texture", name, se
 function methods:SetFont(path, size) self.fontSize = size end
 function methods:SetText(value) self.text = tostring(value or ""); if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
 function methods:GetText() return self.text end
+-- Approximate the number of wrapped lines for layout assertions in the test UI.
+function methods:GetStringHeight()
+    local size = self.fontSize or 12
+    local perLine = math.max(1, math.floor(self.width / (size * .55)))
+    local count = 0
+    for line in (self.text .. "\n"):gmatch("(.-)\n") do
+        count = count + math.max(1, math.ceil(#line / perLine))
+    end
+    return count * size
+end
 function methods:SetTextColor(...) self.color = { ... } end
 function methods:SetBackdrop(backdrop) self.backdrop = backdrop end
 function methods:SetBackdropColor(...) self.bg = { ... } end
@@ -63,6 +73,9 @@ function methods:SetEnabled(enabled) self.enabled = enabled end
 function methods:SetChecked(checked) self.checked = checked end
 function methods:GetChecked() return self.checked end
 function methods:ClearFocus() self.focused = false end
+function methods:SetFocus() self.focused = true end
+function methods:SetMultiLine(value) self.multiLine = value end
+function methods:SetNonSpaceWrap(value) self.nonSpaceWrap = value end
 function methods:Click() if self.enabled ~= false and self.scripts.OnClick then self.scripts.OnClick(self, "LeftButton") end end
 function methods:SetFrameLevel(level) self.frameLevel = level end
 function methods:SetScrollChild(child) self.scrollChild = child; child:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0) end

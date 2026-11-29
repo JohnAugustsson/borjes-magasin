@@ -2,10 +2,14 @@ local _, BM = ...
 local dirty, lastRosterRequest, enemies, dedup = false, -60, {}, {}
 local function unitName(unit)
     local name, realm = BM.Read(UnitFullName or UnitName, unit)
-    if not name then name, realm = BM.Read(UnitName, unit) end
     if BM.RegionalNames then
-        return BM.FullCharacterName(name, realm) or BM.FullCharacterName(BM.Read(GetUnitName, unit, true))
+        local full = BM.FullCharacterName(name, realm)
+        if not full and UnitFullName and UnitName ~= UnitFullName then
+            full = BM.FullCharacterName(BM.Read(UnitName, unit))
+        end
+        return full or BM.FullCharacterName(BM.Read(GetUnitName, unit, true))
     end
+    if not name then name, realm = BM.Read(UnitName, unit) end
     if not name then return end
     return name, realm
 end
@@ -68,7 +72,8 @@ function BM.UpdateRoster()
         BM.FocusedClub = club
     elseif not guildName then BM.FocusedClub = nil end
     local scope = guildName and ((club and tostring(club) or BM.Text(guildName)) .. ":" .. BM.Realm)
-    if scope ~= BM.GuildScope then
+    local changedGuild = scope ~= BM.GuildScope
+    if changedGuild then
         BM.GuildScope = scope
         BM.GuildCache = nil
         if scope then
@@ -123,17 +128,33 @@ function BM.UpdateRoster()
     add(BM.SelfName, BM.Read(UnitLevel, "player"), class, className, BM.Read(GetRealZoneText), true)
     BM.Roster = roster
     BM.RosterReady = scope ~= nil and count > 1
+    if changedGuild then BM.RefreshPartyWarnings() end
     BM.RebuildMembers()
 end
-function BM.UpdateParty()
+local partyRetryPending = false
+function BM.UpdateParty(isRetry)
     local party = {}; if BM.SelfID then party[BM.SelfID] = true end
-    local units = {}
-    local function addUnit(unit)
+    local units, unresolved = {}, {}
+    local unidentified, occupied = false, 0
+    local function addUnit(unit, raidName, inSubgroup)
         local id, name, realm = identity(unit)
+        if not id and raidName then
+            name = raidName
+            if BM.RegionalNames then name = BM.FullCharacterName(raidName) end
+            id = BM.Canonical(name)
+        end
+        local guid = BM.Read(UnitGUID, unit)
         if id then
             party[id] = true
-            units[#units + 1] = { unit = unit, name = name, realm = realm, id = id, matched = BM.Roster[id] ~= nil }
+            units[#units + 1] = { unit = unit, name = name, realm = realm, id = id, guid = guid, matched = BM.Roster[id] ~= nil }
+        elseif guid then
+            unresolved[guid] = true
+        elseif inSubgroup or BM.Read(UnitExists, unit) then
+            unidentified = true
+        else
+            return
         end
+        occupied = occupied + 1
     end
     if BM.Read(IsInRaid) then
         local ownGroup
@@ -143,15 +164,30 @@ function BM.UpdateParty()
         end
         if ownGroup then
             for i = 1, n do
-                local _, _, group = BM.Read(GetRaidRosterInfo, i)
-                if group == ownGroup then addUnit("raid" .. i) end
+                local name, _, group = BM.Read(GetRaidRosterInfo, i)
+                if group == ownGroup then addUnit("raid" .. i, name, true)
+                elseif not group then unidentified = true end
             end
-        end
+        else unidentified = true end
     else
         for i = 1, 4 do addUnit("party" .. i) end
+        local expected = BM.Read(GetNumSubgroupMembers)
+        if expected and occupied < expected then unidentified = true end
     end
-    BM.PartyUnits = units
-    BM.Party = party; BM.RebuildMembers()
+    BM.PartyUnits, BM.Party = units, party
+    BM.PartyUnresolvedGUIDs, BM.PartyUnknownSlot = unresolved, unidentified
+    BM.PartyNamesPending = unidentified or next(unresolved) ~= nil
+    BM.RefreshPartyWarnings()
+    BM.RebuildMembers()
+    -- Some group updates arrive before the client has names. Retry once, then
+    -- rely on unit-name and roster events rather than polling a disconnected member.
+    if BM.PartyNamesPending and not isRetry and not partyRetryPending then
+        partyRetryPending = true
+        C_Timer.After(1, function()
+            partyRetryPending = false
+            if BM.PartyNamesPending then BM.UpdateParty(true) end
+        end)
+    end
 end
 local function questState(q, level, faction, class)
     local api = C_QuestLog or {}

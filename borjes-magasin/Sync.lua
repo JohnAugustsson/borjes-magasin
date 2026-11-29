@@ -1,7 +1,9 @@
 local _, BM = ...
 BM.PREFIX = "BorjesMagasin1"
-local CHUNK, MAX_CHUNKS = 180, 89
-local assemblies, completed, helloSeen = {S = {}, P = {}, C = {}}, {S = {}, P = {}, C = {}}, {}
+local CHUNK = 180
+local blacklist = BM.BlacklistWire
+local lastBlacklist, previousGuild, queryOnRoster = -60, nil, false
+local assemblies, completed, helloSeen = {S = {}, P = {}, C = {}, B = {}}, {S = {}, P = {}, C = {}, B = {}}, {}
 local pending, current, hello, due = false, nil, false, 0
 local book, followingBook, lastBookSignature
 local serial, lastStart, lastHello, lastPacket = 0, -60, -60, -60
@@ -88,7 +90,7 @@ function BM.SetHeartbeatMinutes(minutes)
     return true
 end
 local function wake()
-    if timerPending or not enabled() or not (pending or current or hello or book) then return end
+    if timerPending or not enabled() or not (pending or current or hello or book or blacklist.Pending()) then return end
     timerPending = true
     local token = generation
     C_Timer.After(.4, function()
@@ -100,6 +102,7 @@ local function wake()
             record("tick error", diagnostic.error)
             pending, current, hello = false, nil, false
             book, followingBook = nil, nil
+            blacklist.Reset()
             BM.SyncError = "Sync stopped; /bm debug"
             BM.SaveSyncReport()
             notify()
@@ -110,7 +113,10 @@ local function wake()
 end
 function BM.ResetSync()
     record("reset", BM.GuildScope)
-    assemblies, completed, helloSeen = {S = {}, P = {}, C = {}}, {S = {}, P = {}, C = {}}, {}
+    blacklist.Reset()
+    queryOnRoster = enabled() and BM.GuildScope ~= previousGuild
+    lastBlacklist, previousGuild = -60, BM.GuildScope
+    assemblies, completed, helloSeen = {S = {}, P = {}, C = {}, B = {}}, {S = {}, P = {}, C = {}, B = {}}, {}
     book, followingBook, lastBookSignature = nil, nil, nil
     pending, current, hello, due, lastStart, lastHello = false, nil, false, 0, -60, -60
     generation, timerPending, loggingOut, lastSharedSignature = generation + 1, false, false, nil
@@ -145,19 +151,32 @@ function BM.RequestSync(manual)
     if not enabled() then notify(); return end
     record("request", manual == false and "login" or "manual")
     if manual ~= false then BM.SyncRequest = { started = GetTime(), received = {}, count = 0 } end
-    hello = true
+    hello, queryOnRoster = true, false
+    blacklist.Query()
     BM.QueueSnapshot(); BM.RebuildMembers()
 end
 function BM.TryLoginSync(force)
-    if not BM.LoginSyncPending then return end
     if not BM.RosterReady and not force then return end
-    BM.LoginSyncPending = false
-    BM.RequestSync(false)
+    if BM.LoginSyncPending then
+        BM.LoginSyncPending = false
+        BM.RequestSync(false)
+    elseif queryOnRoster and enabled() then
+        queryOnRoster = false
+        blacklist.Query()
+        wake()
+    end
+end
+function BM.QueueBlacklistEntry(entry)
+    if not enabled() then return end
+    blacklist.Queue(entry)
+    wake()
+    notify()
 end
 function BM.ToggleSharing()
     BM.DB.sharing = BM.DB.sharing == false
     BM.LoginSyncPending = false
     BM.ResetSync()
+    if enabled() then blacklist.Query(); wake() end
     BM.RebuildMembers()
 end
 function BM.SyncStatus()
@@ -168,6 +187,7 @@ function BM.SyncStatus()
     if current then return "Sending snapshot " .. (current.next - 1) .. "/" .. current.count end
     if pending or hello then return "Sync queued" end
     if book then return "Sending professions " .. (book.next - 1) .. "/" .. book.count end
+    if blacklist.Pending() then return "Syncing blacklist" end
     local request = BM.SyncRequest
     if request and request.sent then
         if request.count > 0 then return "Received " .. request.count .. " guild snapshot" .. (request.count == 1 and "" or "s") end
@@ -178,7 +198,7 @@ function BM.SyncStatus()
 end
 function BM.SyncButtonText()
     if not enabled() then return "Sync now" end
-    if current or book then return "Sending..." end
+    if current or book or blacklist.Pending() then return "Sending..." end
     if pending or hello then return "Sync queued..." end
     return "Sync now"
 end
@@ -217,6 +237,10 @@ local function send(message)
     else BM.SyncError = "Addon send unavailable (" .. tostring(result) .. ")" end
     notify()
     return false
+end
+local function sendControl(message)
+    lastPacket = GetTime()
+    return send(message)
 end
 local function newTransfer(payload, reason, signature)
     serial = serial + 1
@@ -300,8 +324,9 @@ function BM.SyncTick()
     diagnostic.ticks = diagnostic.ticks + 1
     local now = GetTime()
     if not enabled() or now - lastPacket < .4 then return end
-    if not (pending or current or hello or book) then return end
+    if not (pending or current or hello or book or blacklist.Pending()) then return end
     if (pending or current or hello) and now > deadline then
+        if hello and BM.SyncError then blacklist.Reset() end
         pending, current, hello = false, nil, false
         book, followingBook = nil, nil
         record("timeout", BM.SyncError)
@@ -311,8 +336,14 @@ function BM.SyncTick()
     end
     if now < due then return end
     if hello and now - lastHello >= 30 then
-        lastPacket = now
-        if send("1|H") then hello = false; lastHello = now; requested(); notify() else due = now + 10 end
+        if sendControl("1|H") then hello = false; lastHello = now; requested(); notify() else due = now + 10 end
+        return
+    end
+    if blacklist.Pending() and not BM.BlacklistGuildCurrent() then blacklist.Reset() end
+    if blacklist.Pending() and (not (pending or current or hello or book) or now - lastBlacklist >= 2)
+        and blacklist.Tick(now, sendControl, sendPart, newTransfer) then
+        lastBlacklist = now
+        notify()
         return
     end
     if not current and pending and now - lastStart >= 30 and BM.SelfProfile then
@@ -344,8 +375,10 @@ function BM.CancelLogout()
     book, followingBook = nil, nil
     generation, timerPending = generation + 1, false
     BM.ScheduleHeartbeat()
+    wake()
 end
 function BM.FlushLogout()
+    blacklist.Reset()
     BM.LoginSyncPending = false
     BM.Capture() -- Always persist the latest local data, even when sharing is paused.
     generation, timerPending, pending, hello = generation + 1, false, false, false
@@ -380,12 +413,17 @@ function BM.Receive(prefix, message, channel, sender)
         if not helloSeen[peer] or now - helloSeen[peer] >= 30 then helloSeen[peer] = now; BM.QueueSnapshot() end
         return
     end
-    local kind, id, part, count, chunk = message:match("^1|([SPC])|([%d%-]+)|(%d+)|(%d+)|(.*)$")
+    if message:match("^1|[QDB]|") and not BM.BlacklistGuildCurrent() then reject("guild changed"); return end
+    if message:match("^1|[QD]|") then
+        if blacklist.Control(peer, message) then wake() else reject("blacklist query") end
+        return
+    end
+    local kind, id, part, count, chunk = message:match("^1|([SPCB])|([%d%-]+)|(%d+)|(%d+)|(.*)$")
     part, count = tonumber(part), tonumber(count)
-    local limit = kind == "S" and BM.MAX_WIRE_BYTES or BM.MAX_PROFESSION_BYTES
+    local limit = kind == "S" and BM.MAX_WIRE_BYTES or kind == "B" and blacklist.MAX_BYTES or BM.MAX_PROFESSION_BYTES
     if not id or #id > 32 or not part or not count or part < 1 or count < 1 or count > math.ceil(limit / CHUNK) or part > count or #chunk < 1 or #chunk > CHUNK then reject("packet format"); return end
     local inbox, done = assemblies[kind], completed[kind]
-    local ttl = kind == "S" and 90 or 450
+    local ttl = (kind == "S" or kind == "B") and 90 or 450
     for senderID, active in pairs(inbox) do if now - active.started > ttl then inbox[senderID] = nil end end
     if done[peer] == id then return end
     local a = inbox[peer]
@@ -406,6 +444,10 @@ function BM.Receive(prefix, message, channel, sender)
     if a.received ~= a.total then return end
     inbox[peer] = nil
     local wire = table.concat(a.pieces)
+    if kind == "B" then
+        if blacklist.Receive(peer, wire) then done[peer] = id else reject("blacklist entry") end
+        return
+    end
     if kind ~= "S" then
         local store = kind == "P" and BM.StoreGuildProfessions or BM.StoreGuildProfessionCategories
         if store(peer, wire) then

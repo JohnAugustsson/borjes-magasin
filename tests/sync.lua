@@ -139,7 +139,8 @@ local before = #m.sent
 bm.ToggleSharing(); m.gold = 999999; m.Fire("PLAYER_MONEY"); m.Advance(40)
 check(#m.sent == before and bm.SelfProfile.gold == 999999, "Paused sharing sends nothing, but keeps collecting locally")
 bm.ToggleSharing(); m.Advance(5)
-check(#m.sent == before, "Resuming sharing with heartbeat off does not broadcast")
+check(#m.sent == before + 1 and m.sent[#m.sent][2]:match("^1|Q|"), "Resuming sharing asks for the blacklist without broadcasting a character snapshot")
+before = #m.sent
 m.restricted = true; m.sendResult = 11; bm.RequestSync(); m.Advance(40)
 check(#m.sent == before and bm.SyncStatus() == "Client restricts addon messages", "Client restriction is visible and sends no chat fallback")
 m.restricted = false; m.sendResult = 0; advance(a, b, 50)

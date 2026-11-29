@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: borjes-magasin
-## Notes: Guild PvP, dungeon quests, gold, gear, XP and learned profession recipes with guild addon sync.
+## Notes: Guild PvP, dungeon quests, gold, gear, XP, professions and a shared player blacklist.
 ## Author: ja
-## Version: 0.7.0
+## Version: 0.8.1
 ## X-Curse-Project-ID: 1796534
 ## SavedVariables: BorjesMagasinDB
 ## IconTexture: Interface\AddOns\borjes-magasin\Textures\MinimapIcon
@@ -14,6 +14,9 @@ Codec.lua
 Professions.lua
 Capture.lua
 ProfessionWire.lua
+Blacklist.lua
+PartyWarnings.lua
+BlacklistWire.lua
 Sync.lua
 SelfTest.lua
 UI.lua

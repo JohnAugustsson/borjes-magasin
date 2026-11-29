@@ -67,7 +67,8 @@ bm.SetHeartbeatMinutes(5); bm.ToggleSharing()
 sent = #m.sent; m.Advance(320)
 check(#m.sent == sent, "Pause sharing suppresses heartbeats")
 bm.ToggleSharing(); m.Advance(299)
-check(#m.sent == sent, "Resume schedules the next interval without an immediate broadcast")
+check(#m.sent == sent + 1 and m.sent[#m.sent][2]:match("^1|Q|"), "Resume requests blacklist catchup without broadcasting a character snapshot")
+sent = #m.sent
 m.Advance(20)
 check(#m.sent > sent, "Heartbeat resumes after the chosen interval")
 bm.SetHeartbeatMinutes(0); sent = #m.sent
@@ -87,7 +88,7 @@ local invalid = client({ heartbeatMinutes = 7 })
 check(invalid.GetHeartbeatMinutes() == 15 and invalid.DB.heartbeatMinutes == 15, "Invalid saved settings use the 15-minute default")
 bm.SetHeartbeatMinutes(0); sent = #m.sent
 m.guild = "NewGuild"; m.Fire("PLAYER_GUILD_UPDATE"); m.Advance(40)
-check(#m.sent == sent, "Changing guild after login does not trigger automatic sync")
+check(#m.sent == sent + 1 and m.sent[#m.sent][2]:match("^1|Q|"), "Joining another guild requests just its shared blacklist")
 local late, lm = client(nil, true)
 lm.Advance(2); check(#lm.sent == 0, "Login waits briefly for the guild roster")
 lm.roster = { { name = "Bob-Forever", level = 40, classID = 8, presence = 1 } }

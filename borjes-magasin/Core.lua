@@ -42,7 +42,7 @@ local function login()
 end
 local eventNames = { "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "PLAYER_CAMPING", "PLAYER_QUITING", "LOGOUT_CANCEL", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED",
     "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CLUB_ADDED", "CLUB_REMOVED", "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_PRESENCE_UPDATED",
-    "GROUP_ROSTER_UPDATE", "CHAT_MSG_ADDON", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
+    "GROUP_ROSTER_UPDATE", "UNIT_NAME_UPDATE", "CHAT_MSG_ADDON", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
     "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "GET_ITEM_INFO_RECEIVED", "QUEST_DATA_LOAD_RESULT", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "PARTY_KILL" }
 for _, event in ipairs(eventNames) do events:RegisterEvent(event) end
 local professionEvents = {
@@ -76,7 +76,14 @@ local function onEvent(_, event, ...)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then BM.ObserveEnemy("mouseover")
     elseif event == "NAME_PLATE_UNIT_ADDED" then BM.ObserveEnemy(a)
     elseif event == "GROUP_ROSTER_UPDATE" then BM.UpdateParty()
-    elseif event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" or event:match("^CLUB_") then rosterChanged()
+    elseif event == "UNIT_NAME_UPDATE" then
+        if BM.PartyNamesPending and not BM.Secret(a) and type(a) == "string"
+            and (a:match("^party[1-4]$") or a:match("^raid%d+$")) then BM.UpdateParty() end
+    elseif event == "PLAYER_GUILD_UPDATE" then
+        -- The channel changes immediately. Discard old-guild work before any queued send can run.
+        BM.UpdateRoster()
+        rosterChanged()
+    elseif event == "GUILD_ROSTER_UPDATE" or event:match("^CLUB_") then rosterChanged()
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then BM.ApplyScale(); BM.PositionLauncher()
     elseif event == "UNIT_INVENTORY_CHANGED" then if a == "player" then BM.MarkDirty() end
     elseif event == "PLAYER_XP_UPDATE" then if a == "player" then BM.MarkDirty(true) end
