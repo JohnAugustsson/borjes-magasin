@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.3 — 2026-12-10
+
+- Guild officers and the guild master can select **Remove player** on the Blacklist tab. The confirmation shows the player's full name and how many notes will be removed. Removing the player also clears their active party warning.
+- Update to 0.8.3 to receive removals. Guildmates who were offline can catch up with **Sync now** while an updated officer with the removal is online. An older copy of a report cannot restore it after the removal has synced.
+- This release also includes the chat shortcut from 0.8.2. Right-click a character's name and choose **Add to Börjes blacklist** to add or edit your note.
+
+## 0.8.2 — 2026-11-30
+
+- Right-click a character's name in chat and choose **Add to Börjes blacklist** to open the guild report form with their full name filled in. Enter a reason and click **Save note** to share it.
+- If you have already reported that player, the form opens your existing reason for editing. Switching between players keeps unfinished notes separate.
+
 ## 0.8.1 — 2026-11-29
 
 - Show a dismissible warning when a player on the guild blacklist joins your party or raid subgroup. The popup includes the reason and reporting guildmate and lets you read other notes for that player.

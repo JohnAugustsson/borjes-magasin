@@ -1,6 +1,6 @@
 local _, BM = ...
 
-BM.VERSION = "0.8.1"
+BM.VERSION = "0.8.3"
 BM.MAX_LEVEL = 60
 BM.ClassColors = {
     WARRIOR = { .78, .61, .43 }, PALADIN = { .96, .55, .73 },

@@ -26,6 +26,7 @@ local function initialize()
 end
 local function login()
     initialize()
+    BM.InstallChatBlacklistMenu()
     if BM.DB.profiledVersion ~= BM.VERSION then
         BM.DB.profiledVersion = BM.VERSION; BM.StartProfile()
     end
@@ -66,7 +67,10 @@ local function onEvent(_, event, ...)
     local a, b = ...
     if event == "ADDON_LOADED" then
         if a == addonName then initialize() end
-        if BM.DB then BM.HookCharacterPane() end
+        if BM.DB then
+            BM.HookCharacterPane()
+            if a == addonName or a == "Blizzard_Menu" then BM.InstallChatBlacklistMenu() end
+        end
     elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then login(); BM.MarkDirty(); rosterChanged()
     elseif not BM.DB then return
     elseif professionEvents[event] then BM.ProfessionEvent(event, a)

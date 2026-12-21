@@ -37,7 +37,8 @@ class PackageTest(unittest.TestCase):
             self.assertIn("borjes-magasin/Blacklist.lua", archive.namelist())
             self.assertIn("borjes-magasin/BlacklistWire.lua", archive.namelist())
             self.assertIn("borjes-magasin/PartyWarnings.lua", archive.namelist())
-            self.assertEqual(len(archive.namelist()), 19)
+            self.assertIn("borjes-magasin/ChatBlacklist.lua", archive.namelist())
+            self.assertEqual(len(archive.namelist()), 20)
             self.assertTrue(all(n.startswith("borjes-magasin/") for n in archive.namelist()))
             self.assertNotIn("borjes-magasin/SavedVariables.lua", archive.namelist())
             for name in archive.namelist():

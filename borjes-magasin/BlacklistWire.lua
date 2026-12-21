@@ -4,11 +4,14 @@ BM.BlacklistWire = W
 W.MAX_BYTES = 512 -- one versioned report (two 96-byte names and a 240-byte reason)
 local waiting, queued, active, urgent, ask, offerAt, askedAt, lastRequest, servingDigest
 local retryAt, failedSince, revision, digest, rows, encoded
+local includesRemovals
 
 local function key(entry)
+    if entry.removed then return "\0" .. BM.Canonical(entry.player) end
     return BM.Canonical(entry.player) .. "\0" .. BM.Canonical(entry.author)
 end
 local function pack(entry)
+    if entry.removed then return BM.Encode({2, entry.player, entry.at}) end
     return BM.Encode({1, entry.player, entry.author, entry.note, entry.at})
 end
 local function clearOutgoing()
@@ -29,7 +32,7 @@ local function inventory()
     if digest and revision == BM.BlacklistRevision then return digest, rows end
     local hash = 5381
     rows = {}
-    for _, entry in ipairs(entries) do
+    local function append(entry)
         local item = encoded[entry]
         if not item then
             local payload, rowHash = pack(entry), 5381
@@ -40,12 +43,23 @@ local function inventory()
         rows[#rows + 1] = item
         hash = (hash * 65599 + item[3]) % 2147483647
     end
+    for _, entry in ipairs(entries) do append(entry) end
+    -- Everyone fingerprints all accepted cutoffs, but only current officers
+    -- may rebroadcast them. Matching caches then need no data on the next login.
+    local removals = BM.GetBlacklistRemovals()
+    includesRemovals = removals and next(removals) ~= nil
+    if includesRemovals then
+        local ids = {}
+        for id in pairs(removals) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for _, id in ipairs(ids) do append(removals[id]) end
+    end
     digest, revision = #rows .. "-" .. hash, BM.BlacklistRevision
     return digest, rows
 end
 local function enqueue(k, payload, immediate)
     if not waiting[k] then
-        if queued >= BM.MAX_BLACKLIST_ENTRIES then
+        if queued >= BM.MAX_BLACKLIST_ENTRIES + BM.MAX_BLACKLIST_REMOVALS then
             if not immediate then return end
             waiting[next(waiting)] = nil
             queued = queued - 1
@@ -57,7 +71,10 @@ local function enqueue(k, payload, immediate)
 end
 local function replay()
     local _, entries = inventory()
-    for _, item in ipairs(entries) do enqueue(item[1], item[2]) end
+    local officer = BM.CanRemoveBlacklistEntry()
+    for _, item in ipairs(entries) do
+        if officer or item[1]:sub(1,1) ~= "\0" then enqueue(item[1], item[2]) end
+    end
 end
 function W.Queue(entry)
     enqueue(key(entry), pack(entry), true)
@@ -73,7 +90,7 @@ end
 -- volunteer per distinct list. A requester with local-only reports reciprocates.
 function W.Control(peer, message)
     local kind, count, hash = message:match("^1|([QD])|(%d+)%-(%d+)$")
-    if not kind or #count > 4 or #hash > 10 or tonumber(count) > BM.MAX_BLACKLIST_ENTRIES
+    if not kind or #count > 4 or #hash > 10 or tonumber(count) > BM.MAX_BLACKLIST_ENTRIES + BM.MAX_BLACKLIST_REMOVALS
         or tonumber(hash) >= 2147483647 then return false end
     local tag = count .. "-" .. hash
     local now = GetTime()
@@ -82,10 +99,13 @@ function W.Control(peer, message)
         lastRequest[peer] = now
         if inventory() ~= tag and not offerAt then offerAt = now + .5 + math.random() * 4 end
     else
-        if (offerAt or askedAt) and inventory() == tag then offerAt, askedAt = nil, nil end
+        if not (offerAt or askedAt or servingDigest) then return true end
+        local matches = inventory() == tag
+            and (not includesRemovals or not BM.CanRemoveBlacklistEntry() or BM.IsBlacklistOfficer(peer))
+        if (offerAt or askedAt) and matches then offerAt, askedAt = nil, nil end
         -- Two members can volunteer on the same tick before hearing the other.
         -- The lower sender ID finishes their identical list, even on a busy channel.
-        if servingDigest == tag and peer < BM.SelfID and inventory() == tag then
+        if servingDigest == tag and peer < BM.SelfID and matches then
             waiting, queued, active, urgent, servingDigest = {}, 0, nil, nil, nil
         end
         if askedAt and now - askedAt <= 90 and inventory() ~= tag then
@@ -98,9 +118,15 @@ end
 
 function W.Receive(peer, payload)
     local v = BM.Decode(payload)
-    if type(v) ~= "table" or #v ~= 5 or v[1] ~= 1 then return false end
-    local entry = {player = v[2], author = v[3], note = v[4], at = v[5]}
-    local accepted, changed = BM.ApplyBlacklistEntry(peer, entry)
+    if type(v) ~= "table" then return false end
+    local entry, accepted, changed
+    if v[1] == 1 and #v == 5 then
+        entry = {player = v[2], author = v[3], note = v[4], at = v[5]}
+        accepted, changed = BM.ApplyBlacklistEntry(peer, entry)
+    elseif v[1] == 2 and #v == 3 then
+        entry = {player = v[2], at = v[3], removed = true}
+        accepted, changed = BM.ApplyBlacklistRemoval(peer, entry)
+    end
     if not accepted then return false end
     local k = key(entry)
     -- A copy just reached the whole guild. Suppress our duplicate or superseded copy.
@@ -135,6 +161,11 @@ function W.Tick(now, sendControl, sendPart, newTransfer)
             active = newTransfer(waiting[k], "blacklist")
             active.key = k
             waiting[k], queued, urgent = nil, queued - 1, nil
+        end
+        if active.key:sub(1,1) == "\0" and not BM.CanRemoveBlacklistEntry() then
+            active = nil
+            if queued == 0 then servingDigest = nil end
+            return true
         end
         ok = sendPart(active, "B")
         if ok and active.next > active.count then

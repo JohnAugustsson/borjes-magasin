@@ -1,6 +1,6 @@
 # borjes-magasin
 
-A dependency-free WoW Forever guild ledger, **version 0.8.1**, for Interface 16001.
+A dependency-free WoW Forever guild ledger, **version 0.8.3**, for Interface 16001.
 The roster and statistics now come from the client and guild addon messages.
 There are no built-in fictional members or statistics.
 
@@ -21,9 +21,24 @@ Use `/bm reset` to center the window and clear the filters.
 ### Guild blacklist
 
 Open **Blacklist**, enter a player's first name and surname, and add a reason.
+You can also right-click their name in chat and choose **Add to Börjes blacklist**.
+The form fills in both names and focuses the reason field. If you have a saved
+note for that player, you can edit it here. Click **Save note** when ready.
 Any guild member can contribute, including reports about players outside the guild.
 Adding the same player again updates your own note. Other members' notes about that
 player remain visible with their authors. Each guild keeps its own list.
+
+The guild master and ranks with WoW's **Is Officer** permission can choose
+**Remove player** on any of that player's reports. The confirmation counts every
+note about the player, including notes hidden by your search. Confirming clears
+those notes and any active party warning. A guildmate can still add a fresh report.
+
+Guildmates need version 0.8.3 or later to receive removals. If you missed one
+while offline or sharing was paused, use **Sync now** with sharing enabled while
+an updated officer who has the removal is online. Each client remembers synced
+removals across reloads so receiving an older report cannot bring it back.
+Each guild can retain removal records for 1,000 distinct players. At that limit
+the addon reports that the removal could not be saved and leaves the notes intact.
 
 When a listed player is in your party or your five-player raid subgroup, a popup
 shows the reason and who reported it. Use **Next note** to read other reports.

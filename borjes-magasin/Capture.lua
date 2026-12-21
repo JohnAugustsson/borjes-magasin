@@ -63,6 +63,47 @@ function BM.RequestRoster()
     lastRosterRequest = GetTime()
     BM.Read(C_GuildInfo and C_GuildInfo.GuildRoster or GuildRoster)
 end
+
+-- WoW Forever's Blizzard_GuildControlUI.xml assigns ID 22 to OfficerCheckbox.
+-- Re-read the actual sender's rank when approving a removal, even if a roster
+-- refresh after a promotion/demotion is still queued.
+local OFFICER_FLAG = 22
+local function rankIsOfficer(order)
+    if not BM.Integer(order, 1, 10) then return false end
+    if order == 1 then return true end -- Guild master.
+    local flags = BM.Read(C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags, order)
+    if type(flags) ~= "table" or BM.Secret(flags[OFFICER_FLAG]) then return false end
+    return flags[OFFICER_FLAG] == true
+end
+
+function BM.IsBlacklistOfficer(id)
+    if not id or not BM.BlacklistGuildCurrent() then return false end
+    if id == BM.SelfID then
+        local _, _, rank = BM.Read(GetGuildInfo, "player")
+        if rank == 0 then return true end
+        local officer = BM.Read(C_GuildInfo and C_GuildInfo.IsGuildOfficer)
+        if officer ~= nil then return officer == true end
+        if BM.Integer(rank, 0, 9) then return rankIsOfficer(rank + 1) end
+    end
+    local member = BM.Roster[id]
+    if not member then return false end
+    if member.clubMemberID then
+        local club = BM.Read(C_Club and C_Club.GetGuildClubId)
+        if not club or club ~= BM.FocusedClub then return false end
+        local info = BM.Read(C_Club.GetMemberInfo, club, member.clubMemberID)
+        if type(info) ~= "table" or BM.Canonical(info.name) ~= id then return false end
+        local order = info.guildRankOrder
+        if not BM.Integer(order, 1, 10) and not BM.Secret(info.guid) and info.guid then
+            order = BM.Read(C_GuildInfo and C_GuildInfo.GetGuildRankOrder, info.guid)
+        end
+        return rankIsOfficer(order)
+    elseif member.guildRosterIndex then
+        local name, _, rank = BM.Read(GetGuildRosterInfo, member.guildRosterIndex)
+        return BM.Canonical(name) == id and BM.Integer(rank, 0, 9) and rankIsOfficer(rank + 1)
+    end
+    return false
+end
+
 function BM.UpdateRoster()
     if not BM.SelfID then return end
     local guildName = BM.Read(GetGuildInfo, "player")
@@ -101,6 +142,7 @@ function BM.UpdateRoster()
         roster[id] = { name = BM.RegionalNames and BM.FullCharacterName(name) or BM.Text(name), level = BM.Integer(level, 1, 100) and level or nil, class = class,
             className = BM.Text(className) ~= "" and BM.Text(className) or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or "Unknown",
             zone = BM.Text(zone), online = online == true }
+        return roster[id]
     end
     local memberIDs = club and BM.Read(C_Club and C_Club.GetClubMembers, club)
     if type(memberIDs) == "table" then
@@ -109,7 +151,8 @@ function BM.UpdateRoster()
             if type(info) == "table" and not BM.Secret(info.name) and not BM.Secret(info.classID) and not BM.Secret(info.presence) then
                 local className, class = BM.Read(GetClassInfo, info.classID)
                 local presence = info.presence
-                add(info.name, info.level, class, className, info.zone, presence == 1 or presence == 4 or presence == 5)
+                local member = add(info.name, info.level, class, className, info.zone, presence == 1 or presence == 4 or presence == 5)
+                if member then member.clubMemberID = memberID end
             end
         end
     end
@@ -117,7 +160,8 @@ function BM.UpdateRoster()
         local n = BM.Read(GetNumGuildMembers) or 0
         for i = 1, math.min(n, 2000) do
             local name, _, _, level, className, zone, _, _, online, _, class = BM.Read(GetGuildRosterInfo, i)
-            add(name, level, class, className, zone, online)
+            local member = add(name, level, class, className, zone, online)
+            if member then member.guildRosterIndex = i end
         end
     end
     -- An unavailable roster is not evidence that everyone left. Keep the last
@@ -125,7 +169,9 @@ function BM.UpdateRoster()
     if count == 0 and BM.RosterScope == scope and scope then roster = BM.Roster end
     BM.RosterScope = scope
     local className, class = BM.Read(UnitClass, "player")
-    add(BM.SelfName, BM.Read(UnitLevel, "player"), class, className, BM.Read(GetRealZoneText), true)
+    local selfRow = roster[BM.SelfID]
+    local updated = add(BM.SelfName, BM.Read(UnitLevel, "player"), class, className, BM.Read(GetRealZoneText), true)
+    if selfRow and updated then updated.clubMemberID, updated.guildRosterIndex = selfRow.clubMemberID, selfRow.guildRosterIndex end
     BM.Roster = roster
     BM.RosterReady = scope ~= nil and count > 1
     if changedGuild then BM.RefreshPartyWarnings() end

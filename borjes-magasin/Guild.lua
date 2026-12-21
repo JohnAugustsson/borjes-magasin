@@ -7,6 +7,16 @@ function BM.Open()
     BM.Refresh()
 end
 
+function BM.OpenBlacklistForPlayer(player)
+    if not BM.State or not BM.BlacklistGuildCurrent() then return false end
+    local name, id = BM.BlacklistPlayerName(player)
+    if not id then return false end
+    BM.State.tab = "blacklist"
+    BM.Open()
+    BM.Window.pages.blacklist:PrepareNote(name, id)
+    return true
+end
+
 function BM.Close()
     if BM.Window then BM.Window:Hide() end
 end

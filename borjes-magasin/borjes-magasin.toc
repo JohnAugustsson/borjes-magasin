@@ -2,7 +2,7 @@
 ## Title: borjes-magasin
 ## Notes: Guild PvP, dungeon quests, gold, gear, XP, professions and a shared player blacklist.
 ## Author: ja
-## Version: 0.8.1
+## Version: 0.8.3
 ## X-Curse-Project-ID: 1796534
 ## SavedVariables: BorjesMagasinDB
 ## IconTexture: Interface\AddOns\borjes-magasin\Textures\MinimapIcon
@@ -21,4 +21,5 @@ Sync.lua
 SelfTest.lua
 UI.lua
 Guild.lua
+ChatBlacklist.lua
 Core.lua

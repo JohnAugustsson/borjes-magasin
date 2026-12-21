@@ -1,8 +1,10 @@
 local _, BM = ...
 
 BM.MAX_BLACKLIST_ENTRIES = 1000
+BM.MAX_BLACKLIST_REMOVALS = 1000
 BM.BlacklistRevision = 0
 local database, scope, entries, sorted, count
+local removals, removalCount
 local byPlayer, reportLists
 local refreshPending = false
 
@@ -37,6 +39,7 @@ local function character(value)
     end
     if name then return name, BM.Canonical(name) end
 end
+BM.BlacklistPlayerName = character
 
 local function entryKey(playerID, authorID)
     return playerID .. "\31" .. authorID
@@ -74,6 +77,8 @@ local function indexReport(key, row)
 end
 
 local function merge(key, row)
+    local cutoff = removals[BM.Canonical(row.player)]
+    if cutoff and row.at <= cutoff.at then return false end
     local old = entries[key]
     if old and not newer(row, old) then return false end
     if not old and count >= BM.MAX_BLACKLIST_ENTRIES then
@@ -93,15 +98,50 @@ local function merge(key, row)
     return true
 end
 
+local function removal(raw)
+    if BM.Secret(raw) or type(raw) ~= "table" or not BM.Integer(raw.at, 0, BM.Now() + 300) then return end
+    local name, id = character(raw.player)
+    if id then return {player = name, at = raw.at, removed = true}, id end
+end
+
+local function mergeRemoval(id, row)
+    local old = removals[id]
+    if old and (row.at < old.at or (row.at == old.at and row.player <= old.player)) then return false end
+    if not old then
+        if removalCount >= BM.MAX_BLACKLIST_REMOVALS then return nil end
+        removalCount = removalCount + 1
+    end
+    removals[id] = row
+    for k, report in pairs(byPlayer[id] or {}) do
+        if report.at <= row.at then
+            entries[k] = nil
+            indexReport(k, nil)
+            count = count - 1
+        end
+    end
+    invalidate()
+    return true
+end
+
 -- Read once per guild change. Old installations have no blacklist, and
 -- SavedVariables are shared by characters which may belong to different guilds.
 local function loadGuild()
     if database == BM.DB and scope == BM.GuildScope then return entries end
     database, scope, entries, count = BM.DB, BM.GuildScope, nil, 0
+    removals, removalCount = {}, 0
     byPlayer, reportLists = {}, {}
     invalidate()
     if not database or not scope then return end
     if type(database.guildBlacklist) ~= "table" then database.guildBlacklist = {} end
+    if type(database.guildBlacklistRemovals) ~= "table" then database.guildBlacklistRemovals = {} end
+    local savedRemovals = database.guildBlacklistRemovals[scope]
+    if type(savedRemovals) == "table" then
+        for _, raw in pairs(savedRemovals) do
+            local row, id = removal(raw)
+            if row then mergeRemoval(id, row) end
+        end
+    end
+    database.guildBlacklistRemovals[scope] = removals
     local saved = database.guildBlacklist[scope]
     entries = {}
     if type(saved) == "table" then
@@ -112,6 +152,36 @@ local function loadGuild()
     end
     database.guildBlacklist[scope] = entries
     return entries
+end
+
+function BM.CanRemoveBlacklistEntry()
+    return BM.BlacklistGuildCurrent() and BM.IsBlacklistOfficer(BM.SelfID)
+end
+
+function BM.GetBlacklistRemovals()
+    if BM.BlacklistGuildCurrent() and loadGuild() then return removals end
+end
+
+function BM.RemoveBlacklistEntry(player, expectedReports)
+    if not BM.CanRemoveBlacklistEntry() or not loadGuild() then
+        return nil, "Only guild officers can remove a blacklist entry."
+    end
+    local name, id = character(player)
+    local reports = id and BM.BlacklistReportsFor(id)
+    if not reports then return nil, "This player has no blacklist reports." end
+    if expectedReports and expectedReports ~= reports then
+        return nil, "The reports changed. Review them before removing this player."
+    end
+    -- The sorted list starts with the latest known note. Removal wins ties;
+    -- a deliberate new report written afterwards can still re-add the player.
+    local row = { player = name, at = math.max(BM.Now(), reports[1].at), removed = true }
+    if not mergeRemoval(id, row) then
+        return nil, "This guild has reached the limit for saved blacklist removals."
+    end
+    BM.QueueBlacklistEntry(row)
+    refreshPage()
+    BM.RefreshPartyWarnings()
+    return true
 end
 
 -- The party scan looks up at most four other characters, independent of guild list size.
@@ -154,6 +224,7 @@ function BM.AddBlacklistEntry(player, note)
     local old, now = entries[key], BM.Now()
     if old and old.note == text then return true end
     local at = old and math.max(now, old.at + 1) or now
+    if removals[playerID] then at = math.max(at, removals[playerID].at + 1) end
     if at > now + 300 then return nil, "Please try updating this note again in a moment." end
     local row = { player = name, author = author, note = text, at = at }
     if not merge(key, row) then return nil, "This guild's blacklist is full of newer reports." end
@@ -161,6 +232,20 @@ function BM.AddBlacklistEntry(player, note)
     refreshPage()
     BM.RefreshPartyWarnings()
     return true
+end
+
+function BM.ApplyBlacklistRemoval(peer, raw)
+    if not BM.DB or BM.DB.sharing == false or not BM.BlacklistGuildCurrent()
+        or not BM.IsBlacklistOfficer(peer) or not loadGuild() then return false end
+    local row, id = removal(raw)
+    if not id then return false end
+    local changed = mergeRemoval(id, row)
+    if changed == nil then return false end
+    if changed then
+        refreshPage()
+        BM.RefreshPartyWarnings()
+    end
+    return true, changed
 end
 
 function BM.ApplyBlacklistEntry(peer, raw)

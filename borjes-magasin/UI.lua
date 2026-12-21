@@ -707,6 +707,47 @@ local function createBlacklist(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints()
     local list = surface(p, 0, 0, 594, PAGE_H)
     local form = surface(p, 606, 0, 370, PAGE_H)
+    local removal = surface(p, 606, 0, 370, PAGE_H)
+    p.removal = removal
+    label(removal, 16, 8, 338, 30, "Remove from blacklist?", 16, C.gold)
+    removal.player = label(removal, 16, 50, 338, 68, "", 16)
+    removal.player:SetWordWrap(true); removal.player:SetNonSpaceWrap(true)
+    removal.message = label(removal, 16, 125, 338, 56, "", 13)
+    removal.message:SetWordWrap(true)
+    local pendingRemoval
+    local function closeRemoval()
+        pendingRemoval = nil
+        removal:Hide(); form:Show()
+    end
+    removal.cancel = button(removal, 16, 204, 160, 32, "Cancel", closeRemoval)
+    removal.confirm = button(removal, 184, 204, 170, 32, "Remove player", function()
+        local target = pendingRemoval
+        closeRemoval()
+        if not target or target.scope ~= BM.GuildScope then return end
+        local ok, err = BM.RemoveBlacklistEntry(target.player, target.reports)
+        local message = err
+        if ok then
+            message = target.player .. " removed from the blacklist."
+            if BM.DB.sharing == false then message = message .. " Guild sharing is paused." end
+        end
+        p.notice:SetTextColor(unpack(ok and C.green or C.red))
+        p.notice:SetText(message)
+        p:Refresh()
+    end)
+    removal.confirm.label:SetTextColor(unpack(C.red))
+    removal:Hide()
+    local function showRemoval(entry)
+        if not entry or p.scope ~= BM.GuildScope or not BM.CanRemoveBlacklistEntry() then return end
+        local _, id = BM.BlacklistPlayerName(entry.player)
+        local reports = BM.BlacklistReportsFor(id)
+        if not reports or #reports == 0 then return end
+        pendingRemoval = { scope = p.scope, player = entry.player, reports = reports }
+        removal.player:SetText(entry.player)
+        removal.message:SetText(#reports == 1 and "This will remove the guild's note about this player."
+            or ("This will remove all " .. #reports .. " guild notes about this player."))
+        p.search:ClearFocus(); p.nameInput:ClearFocus(); p.noteInput:ClearFocus()
+        form:Hide(); removal:Show()
+    end
     local function field(box, x, y, width, height, limit)
         local border = surface(box, x, y, width, height, C.bg)
         local edit = CreateFrame("EditBox", nil, border)
@@ -747,6 +788,9 @@ local function createBlacklist(parent)
                 row.player = label(row, 10, 4, width - 100, 18, "", 13, C.gold)
                 row.age = label(row, width - 88, 4, 78, 18, "", 10, C.muted, "RIGHT")
                 row.author = label(row, 10, 23, width - 20, 15, "", 10, C.muted)
+                row.remove = button(row, width - 112, 19, 102, 22, "Remove player", function(self)
+                    showRemoval(self:GetParent().entry)
+                end)
                 row.note = label(row, 10, 42, width - 20, 0, "", 12)
                 row.note:SetWordWrap(true); row.note:SetNonSpaceWrap(true); row.note:SetJustifyV("TOP")
                 p.reportRows[used] = row
@@ -755,6 +799,8 @@ local function createBlacklist(parent)
             row.entry = entry
             row:SetPoint("TOPLEFT", 0, -item.top); row:SetHeight(item.height - 4)
             row.player:SetText(entry.player); row.age:SetText(BM.Age(entry.at))
+            row.remove:SetShown(p.canRemove)
+            row.author:SetWidth(p.canRemove and width - 130 or width - 20)
             row.author:SetText("By " .. entry.author); row.note:SetText(entry.note)
             row.note:SetHeight(item.height - 54)
             row:Show()
@@ -782,21 +828,62 @@ local function createBlacklist(parent)
     p.notice:SetWordWrap(true)
     local tip = label(form, 16, 274, 338, 34, "Saving again for the same player updates your own note.", 11, C.muted)
     tip:SetWordWrap(true)
+    local drafts = {}
+    local function takeDraft(id)
+        if not id then return end
+        for i = #drafts, 1, -1 do
+            if drafts[i].id == id then return table.remove(drafts, i) end
+        end
+    end
+    local function ownReason(id)
+        if id then
+            for _, report in ipairs(BM.BlacklistReportsFor(id) or {}) do
+                if BM.Canonical(report.author) == BM.SelfID then return report.note end
+            end
+        end
+        return ""
+    end
+    function p:PrepareNote(name, id)
+        closeRemoval()
+        local currentName, reason = self.nameInput:GetText(), self.noteInput:GetText()
+        local _, currentID = BM.BlacklistPlayerName(currentName)
+        if currentID ~= id then
+            local draft = takeDraft(id)
+            if reason ~= "" and reason ~= ownReason(currentID) then
+                takeDraft(currentID)
+                drafts[#drafts + 1] = { id = currentID, name = currentName, note = reason }
+            end
+            self.noteInput:SetText(draft and draft.note or ownReason(id))
+        elseif reason == "" then
+            self.noteInput:SetText(ownReason(id))
+        end
+        self.nameInput:SetText(name); self.notice:SetText("")
+        self.nameInput:ClearFocus(); self.search:ClearFocus(); self.noteInput:SetFocus()
+    end
     p.submit = button(form, 16, 316, 338, 32, "Save note", function()
         if p.scope ~= BM.GuildScope then p:Refresh(); return end
         local note = p.noteInput:GetText():gsub("[\r\n]+", " ")
         local ok, err = BM.AddBlacklistEntry(p.nameInput:GetText(), note)
+        local message = err
         if ok then
-            p.nameInput:SetText(""); p.noteInput:SetText("")
+            local _, id = BM.BlacklistPlayerName(p.nameInput:GetText())
+            takeDraft(id)
+            local prior = table.remove(drafts)
+            p.nameInput:SetText(prior and prior.name or ""); p.noteInput:SetText(prior and prior.note or "")
             p.nameInput:ClearFocus(); p.noteInput:ClearFocus()
+            message = BM.DB.sharing == false and "Note saved locally. Guild sharing is paused." or "Note saved."
+            if prior then message = message .. " Previous draft restored." end
         end
         p.notice:SetTextColor(unpack(ok and C.green or C.red))
-        p.notice:SetText(ok and (BM.DB.sharing == false and "Note saved locally. Guild sharing is paused." or "Note saved.") or err)
+        p.notice:SetText(message)
         p:Refresh()
     end)
     function p:Refresh()
+        self.canRemove = BM.CanRemoveBlacklistEntry()
+        if pendingRemoval and (not self.canRemove or pendingRemoval.scope ~= BM.GuildScope) then closeRemoval() end
         if self.scope ~= BM.GuildScope then
             self.scope = BM.GuildScope
+            drafts = {}
             self.nameInput:SetText(""); self.noteInput:SetText(""); self.notice:SetText("")
             if self.search:GetText() ~= "" then self.search:SetText("") end
             self.scroll:SetVerticalScroll(0)
@@ -838,7 +925,10 @@ local function createBlacklist(parent)
         if p:IsVisible() then p:Refresh() end
     end)
     p.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    p:SetScript("OnHide", function() p.search:ClearFocus(); p.nameInput:ClearFocus(); p.noteInput:ClearFocus() end)
+    p:SetScript("OnHide", function()
+        closeRemoval()
+        p.search:ClearFocus(); p.nameInput:ClearFocus(); p.noteInput:ClearFocus()
+    end)
     return p
 end
 
