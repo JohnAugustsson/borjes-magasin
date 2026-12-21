@@ -477,26 +477,60 @@ local function sortRecipeGroups(node)
     end)
 end
 
+-- The profession ID is shared across client languages. Only the chosen
+-- crafter's full recipe book needs to be loaded to draw the page.
+local function professionGroups(roster)
+    local byID, groups = {}, {}
+    for _, m in ipairs(roster) do
+        for _, skill in ipairs(BM.GetProfessionSummary(m) or {}) do
+            local group = byID[skill.id]
+            if not group then
+                group = { id = skill.id, name = skill.name, members = {} }
+                byID[skill.id] = group
+                groups[#groups + 1] = group
+            elseif m.id == BM.SelfID then
+                group.name = skill.name
+            end
+            group.members[#group.members + 1] = { member = m, rank = skill.rank, maxRank = skill.maxRank }
+        end
+    end
+    table.sort(groups, function(a, b)
+        local order = compareRecipeLabels(a.name, b.name)
+        if order ~= 0 then return order < 0 end
+        return a.id < b.id
+    end)
+    return groups, byID
+end
+
+local function bySkill(a, b)
+    if a.rank ~= b.rank then return a.rank > b.rank end
+    local order = compareRecipeLabels(a.member.name, b.member.name)
+    if order ~= 0 then return order < 0 end
+    return a.member.id < b.member.id
+end
+
 local function createProfessions(parent)
     local p = CreateFrame("Frame", nil, parent); p:SetAllPoints()
     p.rows, p.skills, p.recipeRows = {}, {}, {}
     p.collapsed = {}
     local names, requested = {}, {}
     local w, h = parent:GetWidth(), parent:GetHeight()
-    local sideW, skillW = 214, 184
-    local detailW = w - sideW - 8
-    local recipeW = detailW - skillW - 18
-    local side = surface(p, 0, 0, sideW, h)
-    label(side, 8, 5, sideW-16, 19, "MEMBERS", 11, C.gold)
+    local skillW, sideW = 196, 244
+    local detailW = w - skillW - sideW - 16
+    local recipeW = detailW - 12
+    local skills = surface(p, 0, 0, skillW, h)
+    label(skills, 8, 5, skillW-16, 19, "PROFESSIONS", 11, C.gold)
+    p.skillScroll = scroll(skills, 4, 29, skillW-8, h-35)
+    p.noSkills = label(skills, 8, h/2-20, skillW-16, 40, "No shared professions.", 11, C.muted, "CENTER")
+    local side = surface(p, skillW+8, 0, sideW, h)
+    label(side, 8, 5, 95, 19, "MEMBERS", 11, C.gold)
+    label(side, 108, 5, sideW-118, 19, "Highest skill first", 10, C.muted, "RIGHT")
     p.scroll = scroll(side, 4, 29, sideW-8, h-35)
     p.empty = label(side, 6, h/2-20, sideW-12, 40, "No matching members.", 12, C.muted, "CENTER")
-    p.details = surface(p, sideW+8, 0, detailW, h)
+    p.details = surface(p, skillW+sideW+16, 0, detailW, h)
     p.memberName = label(p.details, 10, 2, detailW-160, 28, "", 16)
     p.dataAge = label(p.details, detailW-158, 2, 148, 28, "", 10, C.muted, "RIGHT")
-    local skills = surface(p.details, 6, 33, skillW, h-39, C.bg)
-    label(skills, 8, 4, skillW-16, 20, "PROFESSIONS", 11, C.gold)
-    p.skillScroll = scroll(skills, 4, 28, skillW-8, h-73)
-    local recipes = surface(p.details, skillW+12, 33, recipeW, h-39, C.bg)
+    local recipes = surface(p.details, 6, 33, recipeW, h-39, C.bg)
     p.recipeTitle = label(recipes, 8, 4, recipeW-140, 23, "Learned recipes", 14, C.gold)
     p.count = label(recipes, recipeW-128, 4, 119, 23, "", 11, C.muted, "RIGHT")
     local box = surface(recipes, 8, 32, recipeW-16, 27, C.row)
@@ -635,14 +669,12 @@ local function createProfessions(parent)
         sortRecipeGroups(tree)
         self:LayoutRecipes(reset)
         local n = #self.results
-        self.recipeTitle:SetText(skill and (skill.name .. " recipes") or "Learned recipes")
         self.count:SetText(book and (query ~= "" and (n .. " of " .. #book) or (#book .. " learned")) or "")
         box:SetShown(book ~= nil and #book > 0)
         self.notice:SetShown(n == 0)
         if n == 0 then
             local notice
-            if not m or m.professions == nil then notice = "Profession data hasn't been shared yet."
-            elseif #m.professions == 0 then notice = "No professions learned."
+            if not m then notice = "No matching members."
             elseif not book then notice = "No recipe book recorded for this profession."
             elseif #book == 0 then notice = "No learned recipes in this book."
             else notice = "No matching recipes." end
@@ -662,44 +694,78 @@ local function createProfessions(parent)
         if names[id] then requested[id] = nil end
         if p:IsVisible() and p.visibleIDs and p.visibleIDs[id] then deferRecipes() end
     end)
-    function p:Refresh()
-        local list = members(BM.State.query, "name", "week", true)
-        rowsFor(self, list, function(par, y, w) return memberRow(par, y, w, 34) end, function(row, m)
-            fillMember(row, m)
-            row.sub:SetText("Lv " .. m.level .. " " .. m.className)
-        end, 36)
-        local m = #list > 0 and BM.GetMember(BM.State.member) or nil
-        local profs = m and m.professions or {}
-        local memberChanged = self.memberID ~= (m and m.id)
-        local oldSkill = self.skill and self.skill.id
-        self.member, self.memberID = m, m and m.id
-        self.memberName:SetText(m and m.name or "")
-        self.memberName:SetTextColor(unpack(m and BM.ClassColors[m.class] or C.muted))
-        self.dataAge:SetText(m and m.professionsAt and ("Shared " .. BM.Age(m.professionsAt)) or "")
-        self.skill = profs[1]
-        for _, prof in ipairs(profs) do if prof.id == self.skillID then self.skill = prof; break end end
-        self.skillID = self.skill and self.skill.id
-        for i, prof in ipairs(profs) do
+    function p:DrawSkills(groups)
+        local sf = self.skillScroll
+        for i, prof in ipairs(groups) do
             local b = self.skills[i]
             if not b then
-                b = button(self.skillScroll.content, 0, (i - 1) * 38, self.skillScroll.contentWidth, 36, "", function(self)
-                    p.skillID = self.profID; p:Refresh()
+                b = button(sf.content, 0, (i - 1) * 30, sf.contentWidth, 28, "", function(self)
+                    p.skillID = self.profID; BM.Refresh()
                 end)
-                b.label:SetPoint("TOPLEFT", 6, -1); b.label:SetSize(self.skillScroll.contentWidth - 12, 18); b.label:SetJustifyH("LEFT")
-                b.rank = label(b, 6, 19, self.skillScroll.contentWidth - 12, 15, "", 10, C.muted)
+                b.label:SetWidth(sf.contentWidth - 42); b.label:SetJustifyH("LEFT")
+                b.count = label(b, sf.contentWidth-36, 0, 30, 28, "", 11, C.text, "RIGHT")
                 self.skills[i] = b
             end
             b.profID = prof.id; b.label:SetText(prof.name)
-            b.rank:SetText(prof.maxRank and prof.maxRank > 0 and (prof.rank .. " / " .. prof.maxRank) or tostring(prof.rank or ""))
+            b.count:SetText(tostring(#prof.members))
             active(b, b.profID == self.skillID); b:Show()
         end
-        for i = #profs + 1, #self.skills do self.skills[i]:Hide() end
-        local height = math.max(self.skillScroll.viewportHeight, #profs * 38)
-        self.skillScroll.content:SetHeight(height)
-        self.skillScroll:SetVerticalScroll(memberChanged and 0 or math.min(self.skillScroll:GetVerticalScroll(), height - self.skillScroll.viewportHeight))
-        local changed = memberChanged or oldSkill ~= self.skillID
+        for i = #groups + 1, #self.skills do self.skills[i]:Hide() end
+        self.noSkills:SetShown(#groups == 0)
+        local height = math.max(sf.viewportHeight, #groups * 30)
+        sf.content:SetHeight(height)
+        sf:SetVerticalScroll(math.min(sf:GetVerticalScroll(), height - sf.viewportHeight))
+    end
+    function p:Refresh(roster)
+        local groups, byID = professionGroups(roster)
+        local group = byID[self.skillID]
+        if not group then
+            group = groups[1]
+            self.skillScroll:SetVerticalScroll(0)
+        end
+        self.skillID = group and group.id
+        local newGroup = not self.skill or self.skill.id ~= self.skillID
+        self.recipeTitle:SetText(group and (group.name .. " recipes") or "Learned recipes")
+        self:DrawSkills(groups)
+        local list = group and group.members or {}
+        table.sort(list, bySkill)
+        local m
+        if not newGroup then
+            for _, entry in ipairs(list) do
+                if entry.member.id == BM.State.member then m = entry.member; break end
+            end
+        end
+        if not m and list[1] then
+            m = list[1].member
+            self.scroll:SetVerticalScroll(0)
+        end
+        if m then BM.State.member = m.id end
+        rowsFor(self, list, function(par, y, width)
+            local row = memberRow(par, y, width, 34)
+            row.sub:SetWidth(width-94)
+            row.rank = label(row, width-84, 16, 76, 16, "", 11, C.gold, "RIGHT")
+            return row
+        end, function(row, entry)
+            local member = entry.member
+            fillMember(row, member)
+            row.sub:SetText("Lv " .. member.level .. " " .. member.className)
+            row.rank:SetText(entry.maxRank and entry.maxRank > 0 and
+                (entry.rank .. " / " .. entry.maxRank) or tostring(entry.rank))
+        end, 36)
+        local changed = newGroup or self.memberID ~= (m and m.id)
+        self.member, self.memberID, self.skill = m, m and m.id, nil
+        self.memberName:SetText(m and m.name or "")
+        self.memberName:SetTextColor(unpack(m and BM.ClassColors[m.class] or C.muted))
+        self.dataAge:SetText(m and m.professionsAt and ("Shared " .. BM.Age(m.professionsAt)) or "")
+        if m then
+            for _, skill in ipairs(m.professions or {}) do
+                if skill.id == self.skillID then self.skill = skill; break end
+            end
+        end
         if changed then self.collapsed = {} end
         if changed and search:GetText() ~= "" then search:SetText("") else self:RefreshRecipes(changed) end
+        if not group then return #roster == 0 and "No matching members" or "No professions shared by these members" end
+        return group.name .. " / " .. #list .. (#list == 1 and " member" or " members")
     end
     return p
 end
@@ -1047,11 +1113,15 @@ function BM.Refresh()
         return
     end
     local visible = members(BM.State.query, "name", "week", true)
+    active(window.partyFilter, BM.State.partyOnly)
+    window.partyFilter.label:SetText(BM.State.partyOnly and "Party only: On" or "Party only: Off")
+    if tab == "professions" then
+        window.footer:SetText(window.pages.professions:Refresh(visible))
+        return
+    end
     local selected = false
     for _, m in ipairs(visible) do if m.id == BM.State.member then selected = true; break end end
     if not selected and visible[1] then BM.State.member = visible[1].id end
-    active(window.partyFilter, BM.State.partyOnly)
-    window.partyFilter.label:SetText(BM.State.partyOnly and "Party only: On" or "Party only: Off")
     window.pages[BM.State.tab]:Refresh()
     local m = BM.GetMember(BM.State.member)
     local total = BM.Totals("week", visible)

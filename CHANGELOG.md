@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-21
+
+- Open **Professions** and pick a profession to see everyone who has shared it. The number beside each profession counts matching guild members.
+- Members appear in descending order of current skill, with ties sorted by name. The highest-skilled member's book opens first. Select anyone in the list to browse their recipes.
+- Member search and **Party only** narrow the profession counts and rankings together. Offline guildmates keep their last shared skill and recipes.
+
 ## 0.8.3 — 2026-12-10
 
 - Guild officers and the guild master can select **Remove player** on the Blacklist tab. The confirmation shows the player's full name and how many notes will be removed. Removing the player also clears their active party warning.

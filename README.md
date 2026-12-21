@@ -1,6 +1,6 @@
 # borjes-magasin
 
-A dependency-free WoW Forever guild ledger, **version 0.8.3**, for Interface 16001.
+A dependency-free WoW Forever guild ledger, **version 0.9.0**, for Interface 16001.
 The roster and statistics now come from the client and guild addon messages.
 There are no built-in fictional members or statistics.
 
@@ -54,10 +54,16 @@ notes. The list is informational and does not change your in-game ignore list.
 
 ### Guild professions
 
-Open **Professions**, select a guild member, and choose a profession. Recipes
-are grouped under the headings from the crafter's profession book. Type a
-recipe name, spell ID, or category into the recipe filter. The member search
-and party filter control which guild members appear in the roster.
+Open **Professions** and choose a profession on the left. The number beside
+each profession counts matching guildmates. The middle column lists them by
+current skill, highest first, with ties sorted by name. Member and class
+search and **Party only** update both the counts and the rankings.
+
+The highest-skilled member's recipe book opens first. Pick another name to
+browse that member's recipes on the right. Recipes follow the category
+headings from the crafter's profession book. Type a recipe name, spell ID,
+or category into the recipe filter. A member can appear in the rankings
+before they share a recipe book.
 
 Open each of your own crafting books with the profession filters cleared,
 then click **Sync now** to share the latest collection. The regular sync

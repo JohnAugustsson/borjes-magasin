@@ -31,9 +31,11 @@ local function packIDs(ids)
     return table.concat(out)
 end
 
-local function unpackIDs(s)
-    local ids, previous, delta, place = {}, 0, 0, 1
-    for i = 1, #s do
+-- Validate the same bounds for saved summaries and full books. Only callers
+-- opening a book supply an output array for the individual spell IDs.
+local function readIDs(s, ids, first, last)
+    local count, previous, delta, place = 0, 0, 0, 1
+    for i = first, last do
         local digit = digits[s:byte(i)]
         if digit == nil or place > 32^4 then return end
         delta = delta + (digit % 32) * place
@@ -41,13 +43,14 @@ local function unpackIDs(s)
         if digit >= 32 then
             place = place * 32
         else
-            if digit == 0 or #ids >= MAX_RECIPES then return end
+            if digit == 0 or count >= MAX_RECIPES then return end
             previous = previous + delta
-            ids[#ids + 1] = previous
+            count = count + 1
+            if ids then ids[count] = previous end
             delta, place = 0, 1
         end
     end
-    if place == 1 then return ids end
+    return place == 1
 end
 
 -- The original profile format remains unchanged. A complete extension starts
@@ -66,7 +69,7 @@ function BM.PackProfessions(books)
     return table.concat(out, "|")
 end
 
-function BM.UnpackProfessions(wire)
+local function unpackProfessions(wire, summaryOnly)
     if type(wire) ~= "string" or #wire > BM.MAX_PROFESSION_BYTES then return end
     if wire == "1" then return {} end
     if wire:sub(1, 2) ~= "1|" or wire:sub(-1) == "|" then return end
@@ -74,22 +77,25 @@ function BM.UnpackProfessions(wire)
     while pos <= #wire do
         if #result >= MAX_BOOKS then return end
         local ending = wire:find("|", pos, true) or #wire + 1
-        local row = wire:sub(pos, ending - 1)
-        local id, rank, maxRank, size, start = row:match("^(%d+):(%d+):(%d+):(%d+):()")
+        local id, rank, maxRank, size, start = wire:match("^(%d+):(%d+):(%d+):(%d+):()", pos)
         id, rank, maxRank, size = tonumber(id), tonumber(rank), tonumber(maxRank), tonumber(size)
-        if not size or size < 1 or size > 96 or start + size - 1 > #row then return end
-        local name = row:sub(start, start + size - 1)
+        if not size or size < 1 or size > 96 or start + size > ending then return end
+        local name = wire:sub(start, start + size - 1)
         if not validBook(id, name, rank, maxRank) or seen[id] then return end
         seen[id] = true
-        local encoded, ids = row:sub(start + size)
-        if encoded ~= "-" then
-            ids = unpackIDs(encoded)
-            if not ids then return end
+        local first, ids = start + size
+        if first + 1 ~= ending or wire:sub(first, first) ~= "-" then
+            if not summaryOnly then ids = {} end
+            if not readIDs(wire, ids, first, ending - 1) then return end
         end
         result[#result + 1] = { id = id, rank = rank, maxRank = maxRank, name = name, recipes = ids }
         pos = ending + 1
     end
     return result
+end
+
+function BM.UnpackProfessions(wire)
+    return unpackProfessions(wire, false)
 end
 
 -- Keep the 0.6.0 profession packet intact. Each optional category packet
@@ -161,8 +167,8 @@ local function unpackCategories(wire)
         local node = {name = row:sub(start, start + size - 1), parentID = parent ~= 0 and parent or nil, order = order}
         if not validCategory(node) then return end
         nodes[id] = node
-        local ids = unpackIDs(row:sub(start + size))
-        if not ids or spells + #ids > MAX_RECIPES then return end
+        local ids = {}
+        if not readIDs(row, ids, start + size, #row) or spells + #ids > MAX_RECIPES then return end
         for _, spell in ipairs(ids) do
             if links[spell] then return end
             links[spell] = id
@@ -240,17 +246,50 @@ local function addCategories(peer, books, at)
     end
 end
 
-function BM.GetGuildProfessions(peer)
+local function cachedRecord(peer)
     local guild = cache(false)
     local raw = guild and guild[peer]
-    if not raw then return end
+    if type(raw) ~= "string" then return end
     local previous = decoded[peer]
     if not previous or previous.raw ~= raw then
-        local books, at = readPayload(raw)
-        previous = { raw = raw, books = books, at = books and at }
+        previous = { raw = raw }
         decoded[peer] = previous
     end
-    if previous.books and not previous.decorated then
+    return previous
+end
+
+-- Ranking a profession must not open every guildmate's recipe book. Reuse
+-- the same guild-scoped record so a new snapshot invalidates both views.
+function BM.GetProfessionSummary(m)
+    if type(m) ~= "table" or type(m.id) ~= "string" then return end
+    if m.id == BM.SelfID then return BM.Character and BM.Character.professions end
+    local record = cachedRecord(m.id)
+    if not record or record.invalid then return end
+    if not record.summary then
+        if record.books then
+            -- Already validated on receipt or when the member was selected.
+            record.summary = {}
+            for i, book in ipairs(record.books) do
+                record.summary[i] = {id=book.id, name=book.name, rank=book.rank, maxRank=book.maxRank}
+            end
+        else
+            local wire = splitPayload(record.raw)
+            record.summary = wire and unpackProfessions(wire, true)
+            if not record.summary then record.invalid = true end
+        end
+    end
+    return record.summary
+end
+
+function BM.GetGuildProfessions(peer)
+    local previous = cachedRecord(peer)
+    if not previous or previous.invalid then return end
+    if not previous.books then
+        local books, at = readPayload(previous.raw)
+        if not books then previous.invalid = true; return end
+        previous.books, previous.at = books, at
+    end
+    if not previous.decorated then
         addCategories(peer, previous.books, previous.at)
         previous.decorated = true
     end

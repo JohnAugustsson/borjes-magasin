@@ -172,8 +172,24 @@ end
 local pRaw = table.concat(pChunks)
 check(#cChunks>5 and #pChunks>5,"multi-packet base and category transfers arrived")
 local archived = client("Bob Oak",viewer.env.BorjesMagasinDB)
+local archivedPeer = {id="alice-oak"}
+local unpackBooks, fullReads = archived.b.UnpackProfessions, 0
+archived.b.UnpackProfessions = function(...)
+    fullReads = fullReads + 1
+    return unpackBooks(...)
+end
+local summary = archived.b.GetProfessionSummary(archivedPeer)
+local engineer = skill(summary,202)
+check(engineer and engineer.name=="Engineer: Ω" and engineer.rank==175 and engineer.maxRank==225
+    and not engineer.recipes and not engineer.categories and not engineer.recipeCategories,
+    "offline profession summary contains skill details without recipes or categories")
+check(skill(summary,186) and archived.b.GetProfessionSummary(archivedPeer)==summary and fullReads==0,
+    "ranking reuses summaries and includes unopened books without a full decode")
 check(skill(archived.b.GetGuildProfessions("alice-oak"),202).recipeCategories[4891]==11,
     "offline member categories restored after restart")
+check(fullReads==1 and archived.b.GetProfessionSummary(archivedPeer)==summary and not engineer.recipes,
+    "selecting a ranked peer opens the full book once and leaves the summary lightweight")
+archived.b.UnpackProfessions = unpackBooks
 local book={id=202,name="Engineering",rank=175,maxRank=225,recipes={1,2,3},
     categories={[10]={name="Gadgets",order=6}}, recipeCategories={[1]=10,[2]=10}}
 local v1="1|202:175:225:11:Engineering111"
@@ -248,4 +264,37 @@ reverse(viewer,"P","125",stamp..":"..assert(test.PackProfessions({maxBook})))
 local maxRemote=skill(test.GetGuildProfessions(other),maxBook.id)
 check(maxRemote.recipeCategories[maxBook.recipes[2048]]==1 and maxRemote.categories[256].order==256,
     "maximum category transfer survives reverse chunk order before the base arrives")
+do
+    local peer, self = {id=other}, {id=test.SelfID}
+    check(test.GetProfessionSummary(self)==test.Character.professions and skill(test.GetProfessionSummary(self),202),
+        "the player sees current local skills without a guild echo")
+    local largeSummary = test.GetProfessionSummary(peer)
+    check(largeSummary[1].rank==1 and not largeSummary[1].recipes and not largeSummary[1].categories
+        and not largeSummary[1].recipeCategories and test.GetGuildProfessions(other)[1]==maxRemote,
+        "summarizing a decoded book does not strip the selected member's recipe data")
+    local originalScope = test.GuildScope
+    test.GuildScope = originalScope .. "-another"
+    check(not test.GetProfessionSummary(peer), "rankings never reuse a peer from a different guild")
+    check(put("P",stamp,"1|185:0:0:7:Cooking-") and skill(test.GetProfessionSummary(peer),185).rank==0,
+        "a shared skill with zero rank and unknown maximum remains in the list")
+    check(put("P",stamp,"1|185:100:150:7:Cooking") and skill(test.GetProfessionSummary(peer),185).rank==100,
+        "a replacement packet at the same timestamp refreshes the ranking")
+    check(put("P",stamp,"1") and #test.GetProfessionSummary(peer)==0,
+        "known empty profession list clears the previous summary")
+    local guild = test.DB.guildProfessions[test.GuildScope]
+    for _, bad in ipairs({{}, "not a packet", (stamp+301)..":1", stamp..":1|202:301:300:1:X-",
+            stamp..":1|202:1:75:1:X-|202:2:75:1:Y-", stamp..":1|202:1:75:1:X/",
+            stamp..":1|202:1:75:1:X0", stamp..":1|202:1:75:1:X"..string.rep("1",2049)}) do
+        guild[other] = bad
+        check(not test.GetProfessionSummary(peer) and not test.GetGuildProfessions(other),
+            "malformed stored snapshots cannot introduce a ranked member or a partial book")
+    end
+    guild[other] = stamp..":"..encoded
+    local restoredSummary = test.GetProfessionSummary(peer)
+    check(#restoredSummary==8 and not restoredSummary[8].recipes and #test.GetGuildProfessions(other)[8].recipes==2048,
+        "a valid replacement restores a cached maximum-size summary and can still be opened")
+    test.GuildScope = originalScope
+    check(#test.GetProfessionSummary(peer)==1 and test.GetGuildProfessions(other)[1].categories[256].order==256,
+        "switching back restores the original guild's skill and categories")
+end
 print(assertions.." profession transport, persistence, limits and compatibility checks passed.")
